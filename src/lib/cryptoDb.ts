@@ -818,6 +818,7 @@ export async function loadAllMedications(): Promise<MedicationRecord[]> {
         list.push({
           ...parsed,
           dosage: typeof parsed.dosage === 'string' ? parsed.dosage : '',
+          dailyDoses: typeof parsed.dailyDoses === 'string' ? parsed.dailyDoses : '',
           startDate: typeof parsed.startDate === 'string' ? parsed.startDate : '',
           endDate: typeof parsed.endDate === 'string' ? parsed.endDate : '',
           notes: typeof parsed.notes === 'string' ? parsed.notes : '',

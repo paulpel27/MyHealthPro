@@ -238,6 +238,8 @@ export interface MedicationRecord {
   personId?: string;
   medicine: string;
   dosage: string;
+  /** Daily frequency / doses schedule, e.g. "2× / day", "3 tablets daily" */
+  dailyDoses?: string;
   /** YYYY-MM-DD start date */
   startDate: string;
   /** YYYY-MM-DD end date, or '' if ongoing */

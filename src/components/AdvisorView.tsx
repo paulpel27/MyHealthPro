@@ -254,7 +254,8 @@ export const AdvisorView: React.FC<AdvisorViewProps> = ({
   const medicationUsageSummary = useMemo(() => {
     return medications.slice(0, 20).map((m) => {
       const period = `${m.startDate} ${t('pdf.to')} ${m.endDate || t('common.ongoing')}`;
-      return `- ${m.medicine} (${m.dosage}) · ${period}${m.notes ? ` — ${t('common.notes')}: ${m.notes}` : ''}`;
+      const doseStr = [m.dosage?.trim(), m.dailyDoses?.trim()].filter(Boolean).join(' · ');
+      return `- ${m.medicine}${doseStr ? ` (${doseStr})` : ''} · ${period}${m.notes ? ` — ${t('common.notes')}: ${m.notes}` : ''}`;
     });
   }, [medications, t]);
 

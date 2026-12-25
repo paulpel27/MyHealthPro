@@ -256,6 +256,7 @@ function sanitizeImportedMedications(raw: unknown[], fallbackPersonId: string): 
       personId: typeof item.personId === 'string' ? item.personId : fallbackPersonId,
       medicine: String(item.medicine).trim().slice(0, 120),
       dosage: typeof item.dosage === 'string' ? item.dosage.slice(0, 120) : '',
+      dailyDoses: typeof item.dailyDoses === 'string' ? item.dailyDoses.slice(0, 100) : '',
       startDate: String(item.startDate).slice(0, 10),
       endDate: typeof item.endDate === 'string' ? item.endDate.slice(0, 10) : '',
       notes: typeof item.notes === 'string' ? item.notes.slice(0, 1000) : '',

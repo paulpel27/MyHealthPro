@@ -22,6 +22,8 @@ import type {
   CheckInEntry,
   LoggedRelief,
   LoggedSymptom,
+  MedicationRecord,
+  PersonProfile,
   ReliefOutcome,
   SymptomCategory,
   ContextCategory,
@@ -30,6 +32,8 @@ import { getDateKey, getTodayKey } from '../data/catalog';
 import { useI18n } from '../i18n/I18nContext';
 
 interface CheckInViewProps {
+  activePerson: PersonProfile;
+  activeMedications?: MedicationRecord[];
   entries: CheckInEntry[];
   selectedDateKey: string;
   onSelectDateKey: (dateKey: string) => void;
@@ -53,6 +57,7 @@ interface CheckInViewProps {
   onDeleteCatalogItem: (kind: 'symptom' | 'trigger' | 'relief', id: string) => Promise<void>;
   onRestoreDefaultCatalog: () => Promise<void>;
   onNavigateToAdvisor: () => void;
+  onOpenMedications?: (medicineName?: string) => void;
 }
 
 const SYMPTOM_CATEGORIES: Array<'All' | SymptomCategory> = [
@@ -118,6 +123,8 @@ function formatEntryDateAndTime(entry: CheckInEntry, locale: string): { dateLabe
 }
 
 export const CheckInView: React.FC<CheckInViewProps> = ({
+  activePerson,
+  activeMedications = [],
   entries,
   selectedDateKey,
   onSelectDateKey,
@@ -136,8 +143,10 @@ export const CheckInView: React.FC<CheckInViewProps> = ({
   onDeleteCatalogItem,
   onRestoreDefaultCatalog,
   onNavigateToAdvisor,
+  onOpenMedications,
 }) => {
-  const { t, locale, categoryLabel, severityLabel, outcomeLabel, symptomLabel, triggerLabel, reliefLabel } = useI18n();
+  const { t, locale, personName, categoryLabel, severityLabel, outcomeLabel, symptomLabel, triggerLabel, reliefLabel } = useI18n();
+  const activePersonDisplayName = personName(activePerson.name, activePerson.id);
   const editingEntry = useMemo(
     () => (editingEntryId ? entries.find((e) => e.id === editingEntryId) ?? null : null),
     [entries, editingEntryId]
@@ -1141,10 +1150,20 @@ export const CheckInView: React.FC<CheckInViewProps> = ({
                   {t('checkin.section3Sub')}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-mono-num text-[var(--neu-ink-muted)]">
                   {t('checkin.loggedCount', { count: reliefs.length })}
                 </span>
+                {onOpenMedications && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMedications()}
+                    className="neu-btn min-h-[36px] px-3 rounded-xl text-xs font-semibold text-[#0D7377] dark:text-teal-300 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('meds.scheduleBtn')}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1162,6 +1181,46 @@ export const CheckInView: React.FC<CheckInViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {activeMedications.length > 0 && (
+              <div className="neu-inset rounded-2xl p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[var(--neu-ink)]">
+                    {t('meds.activeForPerson', { name: activePersonDisplayName })}
+                  </p>
+                  {onOpenMedications && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenMedications()}
+                      className="text-xs font-semibold text-[#0D7377] dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      {t('common.edit')}
+                    </button>
+                  )}
+                </div>
+                <div className="divide-y divide-[var(--neu-divider)]">
+                  {activeMedications.slice(0, 5).map((med) => {
+                    const doseText = [med.dosage?.trim(), med.dailyDoses?.trim()].filter(Boolean).join(' · ');
+                    return (
+                      <div key={med.id} className="py-1.5 first:pt-0 last:pb-0 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
+                        <div className="flex flex-wrap items-baseline gap-1.5">
+                          <span className="font-bold text-[var(--neu-ink)]">{med.medicine}</span>
+                          {doseText && (
+                            <>
+                              <span aria-hidden="true" className="text-[var(--neu-ink-muted)]">·</span>
+                              <span className="font-semibold text-[#0D7377] dark:text-teal-300">{doseText}</span>
+                            </>
+                          )}
+                        </div>
+                        <span className="font-mono-num text-[11px] text-[var(--neu-ink-muted)]">
+                          {med.startDate} → {med.endDate || t('common.ongoing')}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {editingItem?.kind === 'relief' && (
               <form
@@ -1260,7 +1319,7 @@ export const CheckInView: React.FC<CheckInViewProps> = ({
                     className="neu-inset rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                   >
                     <span className="text-sm font-semibold text-[var(--neu-ink)]">{relDisplay}</span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <div className="grid grid-cols-3 gap-1.5 flex-1 sm:w-60">
                         {(['helped', 'partial', 'no_effect'] as const).map((outcome) => {
                           const isOutcome = rel.outcome === outcome;
@@ -1284,6 +1343,17 @@ export const CheckInView: React.FC<CheckInViewProps> = ({
                           );
                         })}
                       </div>
+                      {onOpenMedications && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenMedications(relDisplay)}
+                          title={t('meds.scheduleBtn')}
+                          className="neu-btn min-h-[38px] px-2.5 rounded-xl text-xs font-semibold text-[#0D7377] dark:text-teal-300 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <Calendar className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t('meds.scheduleThis')}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setReliefs((prev) => prev.filter((r) => r.id !== rel.id))}

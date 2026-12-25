@@ -13,6 +13,7 @@ import {
   HelpCircle,
   FileDown,
   Globe,
+  Pill,
 } from 'lucide-react';
 import type {
   AdvisorReport,
@@ -100,6 +101,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 const NAV_ITEMS: Array<{ id: NavTab; labelKey: string; icon: typeof Activity }> = [
   { id: 'checkin', labelKey: 'nav.checkin', icon: Activity },
   { id: 'vitals', labelKey: 'nav.vitals', icon: HeartPulse },
+  { id: 'medications', labelKey: 'person.medsShort', icon: Pill },
   { id: 'patterns', labelKey: 'nav.patterns', icon: TrendingUp },
   { id: 'advisor', labelKey: 'nav.advisor', icon: Sparkles },
   { id: 'history', labelKey: 'nav.history', icon: Database },
@@ -122,8 +124,16 @@ export default function App() {
   const [vaultReady, setVaultReady] = useState(false);
   const [showWalkthrough, setShowWalkthrough] = useState(false);
   const [showPersonManager, setShowPersonManager] = useState(false);
+  const [prefillMedicationName, setPrefillMedicationName] = useState<string | null>(null);
   const [vaultLockEnabled, setVaultLockEnabled] = useState(false);
   const [isVaultLocked, setIsVaultLocked] = useState(false);
+
+  const handleOpenMedications = (medicineName?: string) => {
+    if (medicineName && medicineName.trim()) {
+      setPrefillMedicationName(medicineName.trim());
+    }
+    setActiveTab('medications');
+  };
 
   // Boot encrypted local IndexedDB vault and check optional PIN/passphrase lock
   useEffect(() => {
@@ -920,6 +930,10 @@ export default function App() {
             {activeTab === 'checkin' && (
               <CheckInView
                 key={activePerson.id}
+                activePerson={activePerson}
+                activeMedications={personMedications.filter(
+                  (m) => !m.endDate || m.endDate >= getTodayKey()
+                )}
                 entries={personEntries}
                 selectedDateKey={selectedDateKey}
                 onSelectDateKey={setSelectedDateKey}
@@ -938,6 +952,7 @@ export default function App() {
                 onDeleteCatalogItem={handleDeleteCatalogItem}
                 onRestoreDefaultCatalog={handleRestoreDefaultCatalog}
                 onNavigateToAdvisor={() => setActiveTab('advisor')}
+                onOpenMedications={handleOpenMedications}
               />
             )}
 
@@ -969,12 +984,15 @@ export default function App() {
 
             {activeTab === 'medications' && (
               <MedicationsView
-                key={activePerson.id}
+                persons={persons}
                 activePerson={activePerson}
+                onSelectPerson={handleSelectPerson}
                 medications={personMedications}
                 onSaveMedication={handleSaveMedication}
                 onDeleteMedication={handleDeleteMedication}
                 onExportPDF={handleExportPDF}
+                prefillMedicine={prefillMedicationName}
+                onClearPrefill={() => setPrefillMedicationName(null)}
               />
             )}
 
@@ -1112,7 +1130,7 @@ export default function App() {
         aria-label={t('nav.mobileAria')}
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--neu-bg)]/95 backdrop-blur-md border-t border-[var(--neu-divider)] pb-safe"
       >
-        <div className="grid grid-cols-6 items-center h-14 px-1">
+        <div className="grid grid-cols-7 items-center h-14 px-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;

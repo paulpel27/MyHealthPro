@@ -11,6 +11,7 @@ import {
   X,
   FileDown,
   Clock,
+  User,
 } from 'lucide-react';
 import type { MedicationRecord, PersonProfile } from '../types/health';
 import { getTodayKey } from '../data/catalog';
@@ -23,29 +24,52 @@ export function isMedicationActive(med: MedicationRecord, todayKey: string): boo
   return med.endDate >= todayKey;
 }
 
+export function formatMedicationDoseSummary(med: Pick<MedicationRecord, 'dosage' | 'dailyDoses'>): string {
+  return [med.dosage?.trim(), med.dailyDoses?.trim()].filter(Boolean).join(' · ');
+}
+
 interface MedicationsViewProps {
+  persons: PersonProfile[];
   activePerson: PersonProfile;
+  onSelectPerson: (personId: string) => void;
   medications: MedicationRecord[];
   onSaveMedication: (med: MedicationRecord) => Promise<void>;
   onDeleteMedication: (id: string) => Promise<void>;
   onExportPDF: () => void;
+  prefillMedicine?: string | null;
+  onClearPrefill?: () => void;
 }
 
+const DAILY_DOSE_PRESET_KEYS = [
+  'meds.dose1x',
+  'meds.dose2x',
+  'meds.dose3x',
+  'meds.dose4x',
+  'meds.doseAsNeeded',
+] as const;
+
 export const MedicationsView: React.FC<MedicationsViewProps> = ({
+  persons,
   activePerson,
+  onSelectPerson,
   medications,
   onSaveMedication,
   onDeleteMedication,
   onExportPDF,
+  prefillMedicine,
+  onClearPrefill,
 }) => {
   const { t, personName } = useI18n();
   const displayPersonName = personName(activePerson.name, activePerson.id);
   const todayKey = getTodayKey();
   const formRef = useRef<HTMLFormElement>(null);
+  const dosageInputRef = useRef<HTMLInputElement>(null);
 
+  const [targetPersonId, setTargetPersonId] = useState<string>(activePerson.id);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [medicine, setMedicine] = useState('');
   const [dosage, setDosage] = useState('');
+  const [dailyDoses, setDailyDoses] = useState('');
   const [startDate, setStartDate] = useState(todayKey);
   const [endDate, setEndDate] = useState('');
   const [notes, setNotes] = useState('');
@@ -58,18 +82,48 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Reset form when switching active person
+  const editingIdRef = useRef<string | null>(null);
+  editingIdRef.current = editingId;
+
+  // Keep selected person in sync when active person changes externally;
+  // only clear draft fields if an existing record was being edited.
   useEffect(() => {
-    setEditingId(null);
-    setMedicine('');
-    setDosage('');
-    setStartDate(getTodayKey());
-    setEndDate('');
-    setNotes('');
+    setTargetPersonId(activePerson.id);
     setConfirmDeleteId(null);
-    setStatusMsg(null);
     setErrorMsg(null);
+    if (editingIdRef.current) {
+      setEditingId(null);
+      setMedicine('');
+      setDosage('');
+      setDailyDoses('');
+      setStartDate(getTodayKey());
+      setEndDate('');
+      setNotes('');
+      setStatusMsg(null);
+    }
   }, [activePerson.id]);
+
+  // Prefill medicine name when navigating from Check-In "Medication & Relief Taken"
+  useEffect(() => {
+    if (!prefillMedicine) return;
+    setEditingId(null);
+    setTargetPersonId(activePerson.id);
+    setMedicine(prefillMedicine);
+    setStartDate((cur) => cur || getTodayKey());
+    setErrorMsg(null);
+    setStatusMsg(null);
+    onClearPrefill?.();
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      dosageInputRef.current?.focus();
+    });
+  }, [prefillMedicine, activePerson.id, onClearPrefill]);
+
+  const targetPerson = useMemo(
+    () => persons.find((p) => p.id === targetPersonId) ?? activePerson,
+    [persons, targetPersonId, activePerson]
+  );
+  const targetPersonDisplayName = personName(targetPerson.name, targetPerson.id);
 
   const counts = useMemo(() => {
     let active = 0;
@@ -96,6 +150,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       return (
         m.medicine.toLowerCase().includes(q) ||
         m.dosage.toLowerCase().includes(q) ||
+        (m.dailyDoses ?? '').toLowerCase().includes(q) ||
         m.startDate.includes(q) ||
         m.endDate.includes(q) ||
         localizedStatus.toLowerCase().includes(q) ||
@@ -108,16 +163,27 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setEditingId(null);
     setMedicine('');
     setDosage('');
+    setDailyDoses('');
     setStartDate(getTodayKey());
     setEndDate('');
     setNotes('');
     setErrorMsg(null);
   };
 
+  const handlePersonChange = (nextPersonId: string) => {
+    setTargetPersonId(nextPersonId);
+    setErrorMsg(null);
+    if (!editingId && nextPersonId !== activePerson.id) {
+      onSelectPerson(nextPersonId);
+    }
+  };
+
   const handleStartEdit = (record: MedicationRecord) => {
     setEditingId(record.id);
+    setTargetPersonId(record.personId ?? activePerson.id);
     setMedicine(record.medicine);
     setDosage(record.dosage);
+    setDailyDoses(record.dailyDoses ?? '');
     setStartDate(record.startDate || todayKey);
     setEndDate(record.endDate || '');
     setNotes(record.notes);
@@ -139,7 +205,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     }
 
     const cleanedDosage = dosage.trim();
-    if (!cleanedDosage) {
+    const cleanedDailyDoses = dailyDoses.trim();
+    if (!cleanedDosage && !cleanedDailyDoses) {
       setErrorMsg(t('meds.errDosage'));
       return;
     }
@@ -158,12 +225,14 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
 
     const now = Date.now();
     const existing = editingId ? medications.find((m) => m.id === editingId) : null;
+    const assignedPersonId = targetPersonId || activePerson.id;
 
     const record: MedicationRecord = {
       id: existing ? existing.id : `med_${now}_${Math.random().toString(36).slice(2, 6)}`,
-      personId: existing?.personId ?? activePerson.id,
+      personId: assignedPersonId,
       medicine: cleanedMedicine.slice(0, 120),
       dosage: cleanedDosage.slice(0, 100),
+      dailyDoses: cleanedDailyDoses.slice(0, 100),
       startDate: cleanedStart,
       endDate: cleanedEnd,
       notes: notes.trim().slice(0, 600),
@@ -174,10 +243,14 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     setSaving(true);
     try {
       await onSaveMedication(record);
+      if (assignedPersonId !== activePerson.id) {
+        onSelectPerson(assignedPersonId);
+      }
+      const doseSummary = formatMedicationDoseSummary(record);
       setStatusMsg(
         existing
-          ? t('meds.fbUpdated', { name: record.medicine, dosage: record.dosage })
-          : t('meds.fbSaved', { name: record.medicine, person: displayPersonName })
+          ? t('meds.fbUpdated', { name: record.medicine, dosage: doseSummary })
+          : t('meds.fbSaved', { name: record.medicine, person: targetPersonDisplayName })
       );
       resetForm();
     } catch (err) {
@@ -294,6 +367,28 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
             </div>
           )}
 
+          {/* Person / Dossier Selector */}
+          <div>
+            <label htmlFor="med-person" className="block text-xs font-semibold text-[var(--neu-ink-muted)] mb-1.5">
+              {t('meds.personLabel')}
+            </label>
+            <div className="neu-inset min-h-[44px] px-3 rounded-xl flex items-center gap-2">
+              <User className="w-4 h-4 text-[#0D7377] dark:text-teal-400 shrink-0" />
+              <select
+                id="med-person"
+                value={targetPersonId}
+                onChange={(e) => handlePersonChange(e.target.value)}
+                className="w-full bg-transparent text-sm font-semibold text-[var(--neu-ink)] focus:outline-none cursor-pointer"
+              >
+                {persons.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {personName(p.name, p.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div>
             <label htmlFor="med-name" className="block text-xs font-semibold text-[var(--neu-ink-muted)] mb-1.5">
               {t('meds.nameLabel')}
@@ -315,12 +410,49 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
               {t('meds.dosageLabel')}
             </label>
             <input
+              ref={dosageInputRef}
               id="med-dosage"
               type="text"
-              required
               value={dosage}
               onChange={(e) => setDosage(e.target.value)}
               placeholder={t('meds.dosagePh')}
+              maxLength={100}
+              className="neu-inset w-full min-h-[44px] px-3.5 rounded-xl text-sm bg-transparent text-[var(--neu-ink)] placeholder:text-[var(--neu-ink-muted)] focus:outline-2 focus:outline-[#0D7377]"
+            />
+          </div>
+
+          {/* Daily Doses (Frequency) */}
+          <div className="space-y-2">
+            <label htmlFor="med-daily-doses" className="block text-xs font-semibold text-[var(--neu-ink-muted)]">
+              {t('meds.dailyDosesLabel')}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {DAILY_DOSE_PRESET_KEYS.map((presetKey) => {
+                const label = t(presetKey);
+                const selected = dailyDoses.trim().toLowerCase() === label.toLowerCase();
+                return (
+                  <button
+                    key={presetKey}
+                    type="button"
+                    onClick={() => setDailyDoses(selected ? '' : label)}
+                    aria-pressed={selected}
+                    className={`min-h-[34px] px-2.5 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
+                      selected
+                        ? 'neu-btn-selected text-[#0D7377] dark:text-teal-300'
+                        : 'neu-btn text-[var(--neu-ink-muted)] hover:text-[var(--neu-ink)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              id="med-daily-doses"
+              type="text"
+              value={dailyDoses}
+              onChange={(e) => setDailyDoses(e.target.value)}
+              placeholder={t('meds.dailyDosesPh')}
               maxLength={100}
               className="neu-inset w-full min-h-[44px] px-3.5 rounded-xl text-sm bg-transparent text-[var(--neu-ink)] placeholder:text-[var(--neu-ink-muted)] focus:outline-2 focus:outline-[#0D7377]"
             />
@@ -404,7 +536,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
           </button>
 
           <p className="text-[11px] text-[var(--neu-ink-muted)] leading-relaxed">
-            {t('meds.storageNote', { name: displayPersonName })}
+            {t('meds.storageNote', { name: targetPersonDisplayName })}
           </p>
         </form>
 
@@ -472,6 +604,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                 const ongoing = isMedicationActive(record, todayKey);
                 const isEditing = editingId === record.id;
                 const isConfirming = confirmDeleteId === record.id;
+                const doseSummary = formatMedicationDoseSummary(record);
 
                 return (
                   <article
@@ -484,10 +617,14 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                           <h3 className="text-base font-bold text-[var(--neu-ink)]">
                             {record.medicine}
                           </h3>
-                          <span aria-hidden="true" className="text-[var(--neu-ink-muted)]">·</span>
-                          <span className="text-sm font-semibold text-[#0D7377] dark:text-teal-300">
-                            {record.dosage}
-                          </span>
+                          {doseSummary && (
+                            <>
+                              <span aria-hidden="true" className="text-[var(--neu-ink-muted)]">·</span>
+                              <span className="text-sm font-semibold text-[#0D7377] dark:text-teal-300">
+                                {doseSummary}
+                              </span>
+                            </>
+                          )}
                           <span aria-hidden="true" className="text-[var(--neu-ink-muted)]">·</span>
                           <span
                             className={`text-xs font-bold ${

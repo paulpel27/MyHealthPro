@@ -427,7 +427,7 @@ export function exportGPVisitPDF(params: {
         ...measurements.map((m) => `${m.parameterLabel} ${m.unit} ${m.notes}`),
         ...parameters.map((p) => `${p.label} ${p.description ?? ''} ${p.normalRangeText ?? ''}`),
         ...diagnoses.map((d) => `${d.condition} ${d.clinicianName} ${d.notes}`),
-        ...medications.map((m) => `${m.medicine} ${m.dosage} ${m.notes}`),
+        ...medications.map((m) => `${m.medicine} ${m.dosage} ${m.dailyDoses ?? ''} ${m.notes}`),
         ...entries.map((e) => e.notes),
       ]));
 
@@ -597,7 +597,10 @@ export function exportGPVisitPDF(params: {
           ? t('meds.statusScheduled')
           : t('meds.statusOngoing')
         : t('common.completed');
-      const headerLine = `${m.medicine}  ·  ${m.dosage}  [${statusText}]`;
+      const doseStr = [m.dosage?.trim(), m.dailyDoses?.trim()].filter(Boolean).join(' · ');
+      const headerLine = doseStr
+        ? `${m.medicine}  ·  ${doseStr}  [${statusText}]`
+        : `${m.medicine}  [${statusText}]`;
       const periodLine = `${t('meds.startPrefix', { date: m.startDate })}  ${arrowGlyph}  ${t('meds.endPrefix', { date: m.endDate || t('common.ongoing') })}`;
       const bodyText = m.notes ? `${periodLine}\n${t('common.notes')}: ${m.notes}` : periodLine;
 
