@@ -1,0 +1,131 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --neu-bg: #E6ECF3;
+    --neu-surface: #E6ECF3;
+    --neu-surface-soft: #ECF1F7;
+    --neu-shadow-dark: #C8D2DF;
+    --neu-shadow-light: #FFFFFF;
+    --neu-ink: #1E293B;
+    --neu-ink-muted: #526277;
+    --neu-accent: #0D7377;
+    --neu-accent-hover: #0A5D61;
+    --neu-divider: rgba(30, 41, 59, 0.08);
+  }
+
+  .dark {
+    --neu-bg: #1B222C;
+    --neu-surface: #1B222C;
+    --neu-surface-soft: #212A36;
+    --neu-shadow-dark: #11161D;
+    --neu-shadow-light: #26303E;
+    --neu-ink: #EEF3F9;
+    --neu-ink-muted: #9AA9BD;
+    --neu-accent: #2DD4BF;
+    --neu-accent-hover: #14B8A6;
+    --neu-divider: rgba(238, 243, 249, 0.09);
+  }
+
+  html {
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--neu-bg);
+    color: var(--neu-ink);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Tactile Clinical Neumorphism Surfaces */
+.neu-raised {
+  background-color: var(--neu-surface);
+  box-shadow:
+    8px 8px 18px var(--neu-shadow-dark),
+    -8px -8px 18px var(--neu-shadow-light);
+}
+
+.neu-raised-sm {
+  background-color: var(--neu-surface);
+  box-shadow:
+    4px 4px 10px var(--neu-shadow-dark),
+    -4px -4px 10px var(--neu-shadow-light);
+}
+
+.neu-inset {
+  background-color: var(--neu-surface);
+  box-shadow:
+    inset 5px 5px 10px var(--neu-shadow-dark),
+    inset -5px -5px 10px var(--neu-shadow-light);
+}
+
+.neu-inset-sm {
+  background-color: var(--neu-surface);
+  box-shadow:
+    inset 3px 3px 6px var(--neu-shadow-dark),
+    inset -3px -3px 6px var(--neu-shadow-light);
+}
+
+.neu-btn {
+  background-color: var(--neu-surface);
+  box-shadow:
+    5px 5px 11px var(--neu-shadow-dark),
+    -5px -5px 11px var(--neu-shadow-light);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms ease;
+}
+
+.neu-btn:hover {
+  box-shadow:
+    6px 6px 14px var(--neu-shadow-dark),
+    -6px -6px 14px var(--neu-shadow-light);
+}
+
+.neu-btn:active {
+  transform: scale(0.985);
+  box-shadow:
+    inset 4px 4px 8px var(--neu-shadow-dark),
+    inset -4px -4px 8px var(--neu-shadow-light);
+}
+
+.neu-btn-selected {
+  background-color: var(--neu-surface);
+  box-shadow:
+    inset 4px 4px 9px var(--neu-shadow-dark),
+    inset -4px -4px 9px var(--neu-shadow-light);
+}
+
+.neu-cta {
+  background: linear-gradient(135deg, #0F766E 0%, #0D5C63 100%);
+  color: #FFFFFF;
+  box-shadow:
+    6px 6px 14px var(--neu-shadow-dark),
+    -4px -4px 10px var(--neu-shadow-light);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), filter 140ms ease;
+}
+
+.neu-cta:hover {
+  filter: brightness(1.06);
+}
+
+.neu-cta:active {
+  transform: scale(0.985);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neu-btn,
+  .neu-cta {
+    transition: none;
+  }
+}

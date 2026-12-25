@@ -1,0 +1,6 @@
+{
+  "name": "MyHealthPro",
+  "description": "Private local-only encrypted symptom and trigger correlator PWA with AI medical cause advisory and GP PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
