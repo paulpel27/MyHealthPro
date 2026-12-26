@@ -19,6 +19,7 @@ export interface ProviderPreset {
   suggestedModels: string[];
   requiresApiKey: boolean;
   keyPlaceholder: string;
+  apiKeyUrl: string;
   apiStyle: 'openai-compatible' | 'anthropic' | 'google-rest';
 }
 
@@ -40,6 +41,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     ],
     requiresApiKey: true,
     keyPlaceholder: 'sk-or-v1-...',
+    apiKeyUrl: 'https://openrouter.ai/keys',
     apiStyle: 'openai-compatible',
   },
   {
@@ -53,6 +55,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     suggestedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
     requiresApiKey: true,
     keyPlaceholder: 'sk-proj-...',
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
     apiStyle: 'openai-compatible',
   },
   {
@@ -65,6 +68,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     suggestedModels: ['claude-3-5-haiku-latest', 'claude-3-7-sonnet-latest', 'claude-sonnet-4-20250514'],
     requiresApiKey: true,
     keyPlaceholder: 'sk-ant-...',
+    apiKeyUrl: 'https://console.anthropic.com/settings/keys',
     apiStyle: 'anthropic',
   },
   {
@@ -78,6 +82,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     suggestedModels: ['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest'],
     requiresApiKey: true,
     keyPlaceholder: 'Mistral API key',
+    apiKeyUrl: 'https://console.mistral.ai/api-keys/',
     apiStyle: 'openai-compatible',
   },
   {
@@ -91,6 +96,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     suggestedModels: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'],
     requiresApiKey: true,
     keyPlaceholder: 'gsk_...',
+    apiKeyUrl: 'https://console.groq.com/keys',
     apiStyle: 'openai-compatible',
   },
   {
@@ -103,6 +109,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
     requiresApiKey: true,
     keyPlaceholder: 'AIza...',
+    apiKeyUrl: 'https://aistudio.google.com/apikey',
     apiStyle: 'google-rest',
   },
   {
@@ -115,6 +122,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     suggestedModels: ['llama3.2', 'mistral', 'qwen2.5', 'gemma3'],
     requiresApiKey: false,
     keyPlaceholder: 'Optional API key (leave blank for local Ollama)',
+    apiKeyUrl: 'https://ollama.com/download',
     apiStyle: 'openai-compatible',
   },
 ];
@@ -531,6 +539,9 @@ export async function analyzeSymptomsWithProvider(params: {
   latestMeasurements?: string[];
   officialDiagnoses?: string[];
   medicationUsage?: string[];
+  vaccinations?: string[];
+  careVisits?: string[];
+  exercises?: string[];
   recentEntries: Array<{
     date: string;
     symptoms: string[];
@@ -553,6 +564,9 @@ export async function analyzeSymptomsWithProvider(params: {
     latestMeasurements = [],
     officialDiagnoses = [],
     medicationUsage = [],
+    vaccinations = [],
+    careVisits = [],
+    exercises = [],
     recentEntries,
   } = params;
   const preset = getProviderPreset(connection.provider);
@@ -569,6 +583,15 @@ export async function analyzeSymptomsWithProvider(params: {
       : '',
     medicationUsage.length > 0
       ? `Registered Medicine Usage (Active & Past):\n${medicationUsage.slice(0, 20).join('\n')}`
+      : '',
+    vaccinations.length > 0
+      ? `Registered Vaccinations:\n${vaccinations.slice(0, 25).join('\n')}`
+      : '',
+    careVisits.length > 0
+      ? `Recent Dental Care & Physiotherapy Treatments:\n${careVisits.slice(0, 20).join('\n')}`
+      : '',
+    exercises.length > 0
+      ? `Recent Daily Exercise Sessions:\n${exercises.slice(0, 25).join('\n')}`
       : '',
     `Timeframe: ${timeframeLabel}`,
     customDescription

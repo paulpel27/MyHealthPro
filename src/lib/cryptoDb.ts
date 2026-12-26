@@ -1,13 +1,18 @@
 import type {
   AdvisorReport,
   AppPreferences,
+  CareVisitRecord,
   CheckInEntry,
   DiagnosisRecord,
+  ExerciseRecord,
+  ExerciseTypeItem,
   LanguageCode,
   MeasurementParameter,
   MeasurementRecord,
   MedicationRecord,
   PersonProfile,
+  VaccinationRecord,
+  VaccineCatalogItem,
 } from '../types/health';
 import { getInitialStoredLanguage, VALID_LANGUAGE_CODES } from '../i18n';
 
@@ -28,12 +33,15 @@ export function createDefaultPerson(): PersonProfile {
 }
 
 const DB_NAME = 'MyHealthProEncryptedVault';
-const DB_VERSION = 5;
+const DB_VERSION = 7;
 const STORE_KEYSTORE = 'keystore';
 const STORE_ENTRIES = 'entries';
 const STORE_MEASUREMENTS = 'measurements';
 const STORE_DIAGNOSES = 'diagnoses';
 const STORE_MEDICATIONS = 'medications';
+const STORE_VACCINATIONS = 'vaccinations';
+const STORE_CARE_VISITS = 'care_visits';
+const STORE_EXERCISES = 'exercises';
 const STORE_REPORTS = 'reports';
 const STORE_PREFS = 'preferences';
 const STORE_LOCK = 'vault_lock';
@@ -91,6 +99,12 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   hiddenCatalogIds: [],
   customParameters: [],
   hiddenParameterIds: [],
+  customVaccines: [],
+  vaccineOverrides: {},
+  hiddenVaccineIds: [],
+  customExerciseTypes: [],
+  exerciseTypeOverrides: {},
+  hiddenExerciseTypeIds: [],
   advisor: {
     activeProfileId: '',
     provider: 'openrouter',
@@ -140,6 +154,18 @@ function openVaultDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_MEDICATIONS)) {
         const medStore = db.createObjectStore(STORE_MEDICATIONS, { keyPath: 'id' });
         medStore.createIndex('dateKey', 'dateKey', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORE_VACCINATIONS)) {
+        const vacStore = db.createObjectStore(STORE_VACCINATIONS, { keyPath: 'id' });
+        vacStore.createIndex('dateKey', 'dateKey', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORE_CARE_VISITS)) {
+        const careStore = db.createObjectStore(STORE_CARE_VISITS, { keyPath: 'id' });
+        careStore.createIndex('dateKey', 'dateKey', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORE_EXERCISES)) {
+        const exStore = db.createObjectStore(STORE_EXERCISES, { keyPath: 'id' });
+        exStore.createIndex('dateKey', 'dateKey', { unique: false });
       }
       if (!db.objectStoreNames.contains(STORE_REPORTS)) {
         db.createObjectStore(STORE_REPORTS, { keyPath: 'id' });
@@ -401,22 +427,32 @@ export async function createEncryptedBackupEnvelope(
   diagnoses: DiagnosisRecord[] = [],
   medications: MedicationRecord[] = [],
   reports: AdvisorReport[] = [],
-  customParameters: MeasurementParameter[] = []
+  customParameters: MeasurementParameter[] = [],
+  vaccinations: VaccinationRecord[] = [],
+  customVaccines: VaccineCatalogItem[] = [],
+  careVisits: CareVisitRecord[] = [],
+  exercises: ExerciseRecord[] = [],
+  customExerciseTypes: ExerciseTypeItem[] = []
 ): Promise<EncryptedBackupEnvelope> {
   if (passphrase.length < 6) {
     throw new Error('Backup passphrase must be at least 6 characters.');
   }
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await derivePassphraseKey(passphrase, salt, PBKDF2_ITERATIONS);
-  // Deliberately excludes API keys — exports health entries, measurements, custom parameters, diagnoses, medications, advisor reports, and person profiles only
+  // Deliberately excludes API keys — exports health records & profiles only
   const { iv, ciphertext } = await encryptPayload(key, {
     app: 'MyHealthPro',
-    version: 7,
+    version: 9,
     entries,
     measurements,
     customParameters,
     diagnoses,
     medications,
+    vaccinations,
+    customVaccines,
+    careVisits,
+    exercises,
+    customExerciseTypes,
     reports,
     persons,
   });
@@ -442,6 +478,11 @@ export async function decryptBackupEnvelope(
   customParameters: MeasurementParameter[];
   diagnoses: DiagnosisRecord[];
   medications: MedicationRecord[];
+  vaccinations: VaccinationRecord[];
+  customVaccines: VaccineCatalogItem[];
+  careVisits: CareVisitRecord[];
+  exercises: ExerciseRecord[];
+  customExerciseTypes: ExerciseTypeItem[];
   reports: AdvisorReport[];
   persons: PersonProfile[];
 }> {
@@ -461,6 +502,11 @@ export async function decryptBackupEnvelope(
       customParameters?: MeasurementParameter[];
       diagnoses?: DiagnosisRecord[];
       medications?: MedicationRecord[];
+      vaccinations?: VaccinationRecord[];
+      customVaccines?: VaccineCatalogItem[];
+      careVisits?: CareVisitRecord[];
+      exercises?: ExerciseRecord[];
+      customExerciseTypes?: ExerciseTypeItem[];
       reports?: AdvisorReport[];
       persons?: PersonProfile[];
     }>(key, iv, cipherBytes.buffer as ArrayBuffer);
@@ -473,6 +519,11 @@ export async function decryptBackupEnvelope(
       customParameters: Array.isArray(decrypted.customParameters) ? decrypted.customParameters : [],
       diagnoses: Array.isArray(decrypted.diagnoses) ? decrypted.diagnoses : [],
       medications: Array.isArray(decrypted.medications) ? decrypted.medications : [],
+      vaccinations: Array.isArray(decrypted.vaccinations) ? decrypted.vaccinations : [],
+      customVaccines: Array.isArray(decrypted.customVaccines) ? decrypted.customVaccines : [],
+      careVisits: Array.isArray(decrypted.careVisits) ? decrypted.careVisits : [],
+      exercises: Array.isArray(decrypted.exercises) ? decrypted.exercises : [],
+      customExerciseTypes: Array.isArray(decrypted.customExerciseTypes) ? decrypted.customExerciseTypes : [],
       reports: Array.isArray(decrypted.reports) ? decrypted.reports : [],
       persons: Array.isArray(decrypted.persons) ? decrypted.persons.slice(0, MAX_PERSONS) : [],
     };
@@ -847,6 +898,314 @@ export async function deleteMedicationRecord(id: string): Promise<void> {
   });
 }
 
+export async function saveVaccinationRecord(record: VaccinationRecord): Promise<void> {
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const { iv, ciphertext } = await encryptPayload(key, record);
+
+  const encrypted: EncryptedRecord = {
+    id: record.id,
+    dateKey: record.dateKey,
+    updatedAt: record.updatedAt || Date.now(),
+    iv,
+    ciphertext,
+  };
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_VACCINATIONS, 'readwrite');
+    tx.objectStore(STORE_VACCINATIONS).put(encrypted);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save encrypted vaccination'));
+  });
+}
+
+export async function saveVaccinationRecordsBatch(records: VaccinationRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+
+  const encryptedRecords: EncryptedRecord[] = [];
+  for (const rec of records) {
+    const { iv, ciphertext } = await encryptPayload(key, rec);
+    encryptedRecords.push({
+      id: rec.id,
+      dateKey: rec.dateKey,
+      updatedAt: rec.updatedAt || Date.now(),
+      iv,
+      ciphertext,
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_VACCINATIONS, 'readwrite');
+    const store = tx.objectStore(STORE_VACCINATIONS);
+    for (const r of encryptedRecords) {
+      store.put(r);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save encrypted vaccinations batch'));
+  });
+}
+
+export async function loadAllVaccinations(): Promise<VaccinationRecord[]> {
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const rawRecords = await new Promise<EncryptedRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_VACCINATIONS, 'readonly');
+    const req = tx.objectStore(STORE_VACCINATIONS).getAll();
+    req.onsuccess = () => resolve(req.result as EncryptedRecord[]);
+    req.onerror = () => reject(req.error ?? new Error('Failed to read vaccinations'));
+  });
+
+  const list: VaccinationRecord[] = [];
+  for (const rec of rawRecords) {
+    try {
+      const parsed = await decryptPayload<VaccinationRecord>(key, rec.iv, rec.ciphertext);
+      if (parsed && typeof parsed.vaccineId === 'string' && typeof parsed.dateKey === 'string') {
+        list.push({
+          ...parsed,
+          vaccineName: typeof parsed.vaccineName === 'string' ? parsed.vaccineName : parsed.vaccineId,
+          time: typeof parsed.time === 'string' ? parsed.time : '09:00',
+          timestamp: typeof parsed.timestamp === 'number' && Number.isFinite(parsed.timestamp) ? parsed.timestamp : rec.updatedAt || Date.now(),
+          doseNumber: typeof parsed.doseNumber === 'string' ? parsed.doseNumber : '',
+          batchNumber: typeof parsed.batchNumber === 'string' ? parsed.batchNumber : '',
+          location: typeof parsed.location === 'string' ? parsed.location : '',
+          nextDueDate: typeof parsed.nextDueDate === 'string' ? parsed.nextDueDate : '',
+          notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+          createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : rec.updatedAt || Date.now(),
+          updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : rec.updatedAt || Date.now(),
+        });
+      }
+    } catch {
+      // Skip corrupted records
+    }
+  }
+  return list.sort((a, b) => {
+    const tsDiff = (b.timestamp ?? 0) - (a.timestamp ?? 0);
+    if (tsDiff !== 0) return tsDiff;
+    return (b.dateKey || '').localeCompare(a.dateKey || '');
+  });
+}
+
+export async function deleteVaccinationRecord(id: string): Promise<void> {
+  const db = await openVaultDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_VACCINATIONS, 'readwrite');
+    tx.objectStore(STORE_VACCINATIONS).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete vaccination'));
+  });
+}
+
+// ---------- Encrypted Dental Care & Physiotherapy CRUD ----------
+
+export async function saveCareVisitRecord(record: CareVisitRecord): Promise<void> {
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const { iv, ciphertext } = await encryptPayload(key, record);
+  const encrypted: EncryptedRecord = {
+    id: record.id,
+    dateKey: record.dateKey,
+    updatedAt: record.updatedAt || Date.now(),
+    iv,
+    ciphertext,
+  };
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_CARE_VISITS, 'readwrite');
+    tx.objectStore(STORE_CARE_VISITS).put(encrypted);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save encrypted care visit'));
+  });
+}
+
+export async function saveCareVisitRecordsBatch(records: CareVisitRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const encryptedRecords: EncryptedRecord[] = [];
+  for (const rec of records) {
+    const { iv, ciphertext } = await encryptPayload(key, rec);
+    encryptedRecords.push({
+      id: rec.id,
+      dateKey: rec.dateKey,
+      updatedAt: rec.updatedAt || Date.now(),
+      iv,
+      ciphertext,
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_CARE_VISITS, 'readwrite');
+    const store = tx.objectStore(STORE_CARE_VISITS);
+    for (const r of encryptedRecords) {
+      store.put(r);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save encrypted care visits batch'));
+  });
+}
+
+export async function loadAllCareVisits(): Promise<CareVisitRecord[]> {
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const rawRecords = await new Promise<EncryptedRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_CARE_VISITS, 'readonly');
+    const req = tx.objectStore(STORE_CARE_VISITS).getAll();
+    req.onsuccess = () => resolve(req.result as EncryptedRecord[]);
+    req.onerror = () => reject(req.error ?? new Error('Failed to read care visits'));
+  });
+
+  const list: CareVisitRecord[] = [];
+  for (const rec of rawRecords) {
+    try {
+      const parsed = await decryptPayload<CareVisitRecord>(key, rec.iv, rec.ciphertext);
+      if (parsed && typeof parsed.dateKey === 'string' && typeof parsed.treatmentType === 'string') {
+        list.push({
+          ...parsed,
+          discipline: parsed.discipline === 'physio' ? 'physio' : 'dental',
+          time: typeof parsed.time === 'string' ? parsed.time : '09:00',
+          timestamp:
+            typeof parsed.timestamp === 'number' && Number.isFinite(parsed.timestamp)
+              ? parsed.timestamp
+              : rec.updatedAt || Date.now(),
+          description: typeof parsed.description === 'string' ? parsed.description : '',
+          providerName: typeof parsed.providerName === 'string' ? parsed.providerName : '',
+          nextVisitDate: typeof parsed.nextVisitDate === 'string' ? parsed.nextVisitDate : '',
+          notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+          createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : rec.updatedAt || Date.now(),
+          updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : rec.updatedAt || Date.now(),
+        });
+      }
+    } catch {
+      // Skip corrupted records
+    }
+  }
+  return list.sort((a, b) => {
+    const tsDiff = (b.timestamp ?? 0) - (a.timestamp ?? 0);
+    if (tsDiff !== 0) return tsDiff;
+    return (b.dateKey || '').localeCompare(a.dateKey || '');
+  });
+}
+
+export async function deleteCareVisitRecord(id: string): Promise<void> {
+  const db = await openVaultDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_CARE_VISITS, 'readwrite');
+    tx.objectStore(STORE_CARE_VISITS).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete care visit'));
+  });
+}
+
+// ---------- Encrypted Daily Exercise CRUD ----------
+
+export async function saveExerciseRecord(record: ExerciseRecord): Promise<void> {
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const { iv, ciphertext } = await encryptPayload(key, record);
+  const encrypted: EncryptedRecord = {
+    id: record.id,
+    dateKey: record.dateKey,
+    updatedAt: record.updatedAt || Date.now(),
+    iv,
+    ciphertext,
+  };
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_EXERCISES, 'readwrite');
+    tx.objectStore(STORE_EXERCISES).put(encrypted);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save encrypted exercise'));
+  });
+}
+
+export async function saveExerciseRecordsBatch(records: ExerciseRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const encryptedRecords: EncryptedRecord[] = [];
+  for (const rec of records) {
+    const { iv, ciphertext } = await encryptPayload(key, rec);
+    encryptedRecords.push({
+      id: rec.id,
+      dateKey: rec.dateKey,
+      updatedAt: rec.updatedAt || Date.now(),
+      iv,
+      ciphertext,
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_EXERCISES, 'readwrite');
+    const store = tx.objectStore(STORE_EXERCISES);
+    for (const r of encryptedRecords) {
+      store.put(r);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to save encrypted exercises batch'));
+  });
+}
+
+export async function loadAllExercises(): Promise<ExerciseRecord[]> {
+  const db = await openVaultDB();
+  const key = await getOrCreateEncryptionKey(db);
+  const rawRecords = await new Promise<EncryptedRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_EXERCISES, 'readonly');
+    const req = tx.objectStore(STORE_EXERCISES).getAll();
+    req.onsuccess = () => resolve(req.result as EncryptedRecord[]);
+    req.onerror = () => reject(req.error ?? new Error('Failed to read exercises'));
+  });
+
+  const list: ExerciseRecord[] = [];
+  for (const rec of rawRecords) {
+    try {
+      const parsed = await decryptPayload<ExerciseRecord>(key, rec.iv, rec.ciphertext);
+      if (parsed && typeof parsed.exerciseTypeId === 'string' && typeof parsed.dateKey === 'string') {
+        const hours = Math.max(0, Math.floor(Number(parsed.hours) || 0));
+        const minutes = Math.max(0, Math.min(59, Math.floor(Number(parsed.minutes) || 0)));
+        const computedTotal = hours * 60 + minutes;
+        const totalMinutes =
+          typeof parsed.totalMinutes === 'number' && Number.isFinite(parsed.totalMinutes) && parsed.totalMinutes > 0
+            ? Math.round(parsed.totalMinutes)
+            : computedTotal;
+        list.push({
+          ...parsed,
+          exerciseTypeName: typeof parsed.exerciseTypeName === 'string' ? parsed.exerciseTypeName : parsed.exerciseTypeId,
+          time: typeof parsed.time === 'string' ? parsed.time : '08:00',
+          timestamp:
+            typeof parsed.timestamp === 'number' && Number.isFinite(parsed.timestamp)
+              ? parsed.timestamp
+              : rec.updatedAt || Date.now(),
+          hours: Math.floor(totalMinutes / 60),
+          minutes: totalMinutes % 60,
+          totalMinutes,
+          notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+          createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : rec.updatedAt || Date.now(),
+          updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : rec.updatedAt || Date.now(),
+        });
+      }
+    } catch {
+      // Skip corrupted records
+    }
+  }
+  return list.sort((a, b) => {
+    const tsDiff = (b.timestamp ?? 0) - (a.timestamp ?? 0);
+    if (tsDiff !== 0) return tsDiff;
+    return (b.dateKey || '').localeCompare(a.dateKey || '');
+  });
+}
+
+export async function deleteExerciseRecord(id: string): Promise<void> {
+  const db = await openVaultDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_EXERCISES, 'readwrite');
+    tx.objectStore(STORE_EXERCISES).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to delete exercise'));
+  });
+}
+
 export async function saveAdvisorReport(report: AdvisorReport): Promise<void> {
   const db = await openVaultDB();
   const key = await getOrCreateEncryptionKey(db);
@@ -992,6 +1351,18 @@ export async function loadPreferences(): Promise<AppPreferences> {
       hiddenCatalogIds: Array.isArray(decoded.hiddenCatalogIds) ? decoded.hiddenCatalogIds : [],
       customParameters: Array.isArray(decoded.customParameters) ? decoded.customParameters : [],
       hiddenParameterIds: Array.isArray(decoded.hiddenParameterIds) ? decoded.hiddenParameterIds : [],
+      customVaccines: Array.isArray(decoded.customVaccines) ? decoded.customVaccines : [],
+      vaccineOverrides:
+        decoded.vaccineOverrides && typeof decoded.vaccineOverrides === 'object'
+          ? decoded.vaccineOverrides
+          : {},
+      hiddenVaccineIds: Array.isArray(decoded.hiddenVaccineIds) ? decoded.hiddenVaccineIds : [],
+      customExerciseTypes: Array.isArray(decoded.customExerciseTypes) ? decoded.customExerciseTypes : [],
+      exerciseTypeOverrides:
+        decoded.exerciseTypeOverrides && typeof decoded.exerciseTypeOverrides === 'object'
+          ? decoded.exerciseTypeOverrides
+          : {},
+      hiddenExerciseTypeIds: Array.isArray(decoded.hiddenExerciseTypeIds) ? decoded.hiddenExerciseTypeIds : [],
       advisor: isValidProvider
         ? {
             ...DEFAULT_PREFERENCES.advisor,
@@ -1010,23 +1381,41 @@ export async function deleteRecordsBatchByIds(ids: {
   measurementIds?: string[];
   diagnosisIds?: string[];
   medicationIds?: string[];
+  vaccinationIds?: string[];
+  careVisitIds?: string[];
+  exerciseIds?: string[];
   reportIds?: string[];
 }): Promise<void> {
   const db = await openVaultDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(
-      [STORE_ENTRIES, STORE_MEASUREMENTS, STORE_DIAGNOSES, STORE_MEDICATIONS, STORE_REPORTS],
+      [
+        STORE_ENTRIES,
+        STORE_MEASUREMENTS,
+        STORE_DIAGNOSES,
+        STORE_MEDICATIONS,
+        STORE_VACCINATIONS,
+        STORE_CARE_VISITS,
+        STORE_EXERCISES,
+        STORE_REPORTS,
+      ],
       'readwrite'
     );
     const eStore = tx.objectStore(STORE_ENTRIES);
     const mStore = tx.objectStore(STORE_MEASUREMENTS);
     const dStore = tx.objectStore(STORE_DIAGNOSES);
     const medStore = tx.objectStore(STORE_MEDICATIONS);
+    const vacStore = tx.objectStore(STORE_VACCINATIONS);
+    const careStore = tx.objectStore(STORE_CARE_VISITS);
+    const exStore = tx.objectStore(STORE_EXERCISES);
     const rStore = tx.objectStore(STORE_REPORTS);
     for (const id of ids.entryIds ?? []) eStore.delete(id);
     for (const id of ids.measurementIds ?? []) mStore.delete(id);
     for (const id of ids.diagnosisIds ?? []) dStore.delete(id);
     for (const id of ids.medicationIds ?? []) medStore.delete(id);
+    for (const id of ids.vaccinationIds ?? []) vacStore.delete(id);
+    for (const id of ids.careVisitIds ?? []) careStore.delete(id);
+    for (const id of ids.exerciseIds ?? []) exStore.delete(id);
     for (const id of ids.reportIds ?? []) rStore.delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('Failed to delete linked person records'));
@@ -1037,13 +1426,25 @@ export async function clearAllVaultData(): Promise<void> {
   const db = await openVaultDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(
-      [STORE_ENTRIES, STORE_MEASUREMENTS, STORE_DIAGNOSES, STORE_MEDICATIONS, STORE_REPORTS],
+      [
+        STORE_ENTRIES,
+        STORE_MEASUREMENTS,
+        STORE_DIAGNOSES,
+        STORE_MEDICATIONS,
+        STORE_VACCINATIONS,
+        STORE_CARE_VISITS,
+        STORE_EXERCISES,
+        STORE_REPORTS,
+      ],
       'readwrite'
     );
     tx.objectStore(STORE_ENTRIES).clear();
     tx.objectStore(STORE_MEASUREMENTS).clear();
     tx.objectStore(STORE_DIAGNOSES).clear();
     tx.objectStore(STORE_MEDICATIONS).clear();
+    tx.objectStore(STORE_VACCINATIONS).clear();
+    tx.objectStore(STORE_CARE_VISITS).clear();
+    tx.objectStore(STORE_EXERCISES).clear();
     tx.objectStore(STORE_REPORTS).clear();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('Failed to erase local vault data'));
@@ -1071,11 +1472,23 @@ export async function getVaultStorageSummary(): Promise<{
       req.onerror = () => resolve({ count: 0, bytes: 0 });
     });
 
-  const [entriesStat, measurementsStat, diagnosesStat, medicationsStat, reportsStat] = await Promise.all([
+  const [
+    entriesStat,
+    measurementsStat,
+    diagnosesStat,
+    medicationsStat,
+    vaccinationsStat,
+    careVisitsStat,
+    exercisesStat,
+    reportsStat,
+  ] = await Promise.all([
     getStoreBytes(STORE_ENTRIES),
     getStoreBytes(STORE_MEASUREMENTS),
     getStoreBytes(STORE_DIAGNOSES),
     getStoreBytes(STORE_MEDICATIONS),
+    getStoreBytes(STORE_VACCINATIONS),
+    getStoreBytes(STORE_CARE_VISITS),
+    getStoreBytes(STORE_EXERCISES),
     getStoreBytes(STORE_REPORTS),
   ]);
 
@@ -1085,12 +1498,18 @@ export async function getVaultStorageSummary(): Promise<{
       measurementsStat.count +
       diagnosesStat.count +
       medicationsStat.count +
+      vaccinationsStat.count +
+      careVisitsStat.count +
+      exercisesStat.count +
       reportsStat.count,
     estimatedBytes:
       entriesStat.bytes +
       measurementsStat.bytes +
       diagnosesStat.bytes +
       medicationsStat.bytes +
+      vaccinationsStat.bytes +
+      careVisitsStat.bytes +
+      exercisesStat.bytes +
       reportsStat.bytes,
     algorithm: 'AES-256-GCM (Web Crypto)',
   };

@@ -1,11 +1,14 @@
 import { jsPDF } from 'jspdf';
 import type {
   AdvisorReport,
+  CareVisitRecord,
   CatalogItem,
   CatalogItemOverride,
   CheckInEntry,
   CorrelationInsight,
   DiagnosisRecord,
+  ExerciseRecord,
+  ExerciseTypeItem,
   LanguageCode,
   MeasurementParameter,
   MeasurementRecord,
@@ -13,9 +16,12 @@ import type {
   PersonProfile,
   ReliefEffectivenessStat,
   SymptomSummaryStat,
+  VaccinationRecord,
+  VaccineCatalogItem,
 } from '../types/health';
 import { getTodayKey } from '../data/catalog';
 import { formatMeasurementValue } from '../data/parameters';
+import { formatDurationParts } from '../data/careAndExercise';
 import {
   formatDateTimeLocalized,
   formatTimeLocalized,
@@ -378,6 +384,11 @@ export function exportGPVisitPDF(params: {
   parameters?: MeasurementParameter[];
   diagnoses?: DiagnosisRecord[];
   medications?: MedicationRecord[];
+  vaccinations?: VaccinationRecord[];
+  vaccines?: VaccineCatalogItem[];
+  careVisits?: CareVisitRecord[];
+  exercises?: ExerciseRecord[];
+  exerciseTypes?: ExerciseTypeItem[];
   summaries: SymptomSummaryStat[];
   correlations: CorrelationInsight[];
   reliefStats?: ReliefEffectivenessStat[];
@@ -394,6 +405,11 @@ export function exportGPVisitPDF(params: {
     parameters = [],
     diagnoses = [],
     medications = [],
+    vaccinations = [],
+    vaccines = [],
+    careVisits = [],
+    exercises = [],
+    exerciseTypes = [],
     summaries,
     correlations,
     reliefStats = [],
@@ -407,6 +423,8 @@ export function exportGPVisitPDF(params: {
   const langMeta = getLanguageOption(language);
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const paramMap = new Map(parameters.map((p) => [p.id, p]));
+  const vaccineMap = new Map(vaccines.map((v) => [v.id, v.name]));
+  const exerciseTypeMap = new Map(exerciseTypes.map((et) => [et.id, et.name]));
 
   const personDisplayName = person ? getLocalizedPersonName(language, person.name, person.id) : '';
   const needsUnicodeCanvas =
@@ -428,6 +446,9 @@ export function exportGPVisitPDF(params: {
         ...parameters.map((p) => `${p.label} ${p.description ?? ''} ${p.normalRangeText ?? ''}`),
         ...diagnoses.map((d) => `${d.condition} ${d.clinicianName} ${d.notes}`),
         ...medications.map((m) => `${m.medicine} ${m.dosage} ${m.dailyDoses ?? ''} ${m.notes}`),
+        ...vaccinations.map((v) => `${vaccineMap.get(v.vaccineId) ?? v.vaccineName} ${v.doseNumber ?? ''} ${v.batchNumber ?? ''} ${v.location ?? ''} ${v.notes}`),
+        ...careVisits.map((c) => `${c.treatmentType} ${c.description} ${c.providerName ?? ''} ${c.notes}`),
+        ...exercises.map((ex) => `${exerciseTypeMap.get(ex.exerciseTypeId) ?? ex.exerciseTypeName} ${ex.notes}`),
         ...entries.map((e) => e.notes),
       ]));
 
@@ -619,6 +640,133 @@ export function exportGPVisitPDF(params: {
       pdf.setTextColor([51, 65, 85]);
       pdf.drawText(bodyLines, 8, y, 11.5);
       y += bodyLines.length * 11.5 + 8;
+    }
+    y += 8;
+  }
+
+  // Section: Registered Vaccinations
+  if (vaccinations.length > 0) {
+    ensureSpace(64);
+    pdf.setTextColor([15, 23, 42]);
+    pdf.setFont('bold', 12.5);
+    pdf.drawText(`${sectionNum++}. ${t('pdf.secVaccinations')}`, 0, y);
+    y += 18;
+
+    for (const v of vaccinations.slice(0, 30)) {
+      const vName = vaccineMap.get(v.vaccineId) ?? v.vaccineName;
+      const headerLine = `${v.dateKey} ${v.time}  ·  ${vName}${v.doseNumber ? `  [${v.doseNumber}]` : ''}`;
+      const metaParts = [
+        v.batchNumber ? `${t('vac.batchShort')}: ${v.batchNumber}` : null,
+        v.location || null,
+        v.nextDueDate ? t('vac.nextDuePrefix', { date: v.nextDueDate }) : null,
+      ].filter(Boolean);
+      const bodyParts: string[] = [];
+      if (metaParts.length > 0) bodyParts.push(metaParts.join(' · '));
+      if (v.notes) bodyParts.push(`${t('common.notes')}: ${v.notes}`);
+
+      pdf.setFont('bold', 9.5);
+      const headerLines = pdf.splitText(headerLine, maxWidth);
+      pdf.setFont('normal', 8.8);
+      const bodyLines = bodyParts.length > 0 ? pdf.splitText(bodyParts.join('\n'), maxWidth - 12) : [];
+      ensureSpace(headerLines.length * 12.5 + bodyLines.length * 11.5 + 12);
+
+      pdf.setFont('bold', 9.5);
+      pdf.setTextColor([13, 115, 119]);
+      pdf.drawText(headerLines, 0, y, 12.5);
+      y += headerLines.length * 12.5 + 1;
+
+      if (bodyLines.length > 0) {
+        pdf.setFont('normal', 8.8);
+        pdf.setTextColor([51, 65, 85]);
+        pdf.drawText(bodyLines, 8, y, 11.5);
+        y += bodyLines.length * 11.5 + 7;
+      } else {
+        y += 6;
+      }
+    }
+    y += 8;
+  }
+
+  // Section: Dental Care & Physiotherapy Treatments
+  if (careVisits.length > 0) {
+    ensureSpace(64);
+    pdf.setTextColor([15, 23, 42]);
+    pdf.setFont('bold', 12.5);
+    pdf.drawText(`${sectionNum++}. ${t('pdf.secCareVisits')}`, 0, y);
+    y += 18;
+
+    for (const c of careVisits.slice(0, 24)) {
+      const discLabel = c.discipline === 'dental' ? t('care.dental') : t('care.physio');
+      const headerLine = `${c.dateKey} ${c.time}  ·  [${discLabel}]  ${c.treatmentType}`;
+      const metaParts = [
+        c.providerName || null,
+        c.nextVisitDate ? t('care.nextVisitShort', { date: c.nextVisitDate }) : null,
+      ].filter(Boolean);
+      const bodyParts: string[] = [];
+      if (metaParts.length > 0) bodyParts.push(metaParts.join(' · '));
+      if (c.description) bodyParts.push(c.description);
+      if (c.notes) bodyParts.push(`${t('common.notes')}: ${c.notes}`);
+
+      pdf.setFont('bold', 9.5);
+      const headerLines = pdf.splitText(headerLine, maxWidth);
+      pdf.setFont('normal', 8.8);
+      const bodyLines = bodyParts.length > 0 ? pdf.splitText(bodyParts.join('\n'), maxWidth - 12) : [];
+      ensureSpace(headerLines.length * 12.5 + bodyLines.length * 11.5 + 12);
+
+      pdf.setFont('bold', 9.5);
+      pdf.setTextColor([13, 115, 119]);
+      pdf.drawText(headerLines, 0, y, 12.5);
+      y += headerLines.length * 12.5 + 1;
+
+      if (bodyLines.length > 0) {
+        pdf.setFont('normal', 8.8);
+        pdf.setTextColor([51, 65, 85]);
+        pdf.drawText(bodyLines, 8, y, 11.5);
+        y += bodyLines.length * 11.5 + 7;
+      } else {
+        y += 6;
+      }
+    }
+    y += 8;
+  }
+
+  // Section: Daily Exercise Summary & Log
+  if (exercises.length > 0) {
+    ensureSpace(72);
+    pdf.setTextColor([15, 23, 42]);
+    pdf.setFont('bold', 12.5);
+    pdf.drawText(`${sectionNum++}. ${t('pdf.secExercise')}`, 0, y);
+    y += 18;
+
+    const hShort = t('ex.hourShort');
+    const mShort = t('ex.minShort');
+    const dailyTotals = new Map<string, number>();
+    let totalMinutesAll = 0;
+    for (const ex of exercises) {
+      totalMinutesAll += ex.totalMinutes;
+      dailyTotals.set(ex.dateKey, (dailyTotals.get(ex.dateKey) ?? 0) + ex.totalMinutes);
+    }
+    const activeDaysCount = dailyTotals.size;
+    const avgMinutes = activeDaysCount > 0 ? Math.round(totalMinutesAll / activeDaysCount) : 0;
+
+    pdf.setFont('normal', 9.0);
+    pdf.setTextColor([30, 41, 59]);
+    const summaryLine = `${t('ex.countsSessions', { count: exercises.length })}  ·  ${t('ex.countsDays', { count: activeDaysCount })}  ·  ${t('ex.countsTotal', { duration: formatDurationParts(totalMinutesAll, hShort, mShort) })} (${totalMinutesAll} min)  ·  ${t('ex.kpiAvgDay')}: ${formatDurationParts(avgMinutes, hShort, mShort)}`;
+    const wrappedSummary = pdf.splitText(summaryLine, maxWidth);
+    ensureSpace(wrappedSummary.length * 12 + 12);
+    pdf.drawText(wrappedSummary, 0, y, 12);
+    y += wrappedSummary.length * 12 + 8;
+
+    for (const ex of exercises.slice(0, 24)) {
+      const typeName = exerciseTypeMap.get(ex.exerciseTypeId) ?? ex.exerciseTypeName;
+      const dur = formatDurationParts(ex.totalMinutes, hShort, mShort);
+      const lineText = `• ${ex.dateKey} ${ex.time}  ·  ${typeName}: ${dur} (${ex.totalMinutes} min)${ex.notes ? ` — ${ex.notes}` : ''}`;
+      pdf.setFont('normal', 8.6);
+      const wrapped = pdf.splitText(lineText, maxWidth - 8);
+      ensureSpace(wrapped.length * 11.5 + 4);
+      pdf.setTextColor([51, 65, 85]);
+      pdf.drawText(wrapped, 4, y, 11.5);
+      y += wrapped.length * 11.5 + 4;
     }
     y += 8;
   }

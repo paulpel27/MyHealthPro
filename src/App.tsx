@@ -14,14 +14,20 @@ import {
   FileDown,
   Globe,
   Pill,
+  Syringe,
+  BriefcaseMedical,
+  Dumbbell,
 } from 'lucide-react';
 import type {
   AdvisorReport,
   AdvisorSettings,
   AppPreferences,
+  CareVisitRecord,
   CheckInEntry,
   ContextCategory,
   DiagnosisRecord,
+  ExerciseRecord,
+  ExerciseTypeItem,
   LanguageCode,
   MeasurementParameter,
   MeasurementRecord,
@@ -29,6 +35,8 @@ import type {
   NavTab,
   PersonProfile,
   SymptomCategory,
+  VaccinationRecord,
+  VaccineCatalogItem,
 } from './types/health';
 import { I18nProvider } from './i18n/I18nContext';
 import {
@@ -48,34 +56,48 @@ import {
   getTodayKey,
 } from './data/catalog';
 import { DEFAULT_PARAMETERS, generateSampleMeasurements } from './data/parameters';
+import { DEFAULT_VACCINE_IDS, DEFAULT_VACCINES } from './data/vaccines';
+import { DEFAULT_EXERCISE_TYPE_IDS, DEFAULT_EXERCISE_TYPES } from './data/careAndExercise';
 import {
   DEFAULT_PREFERENCES,
   MAX_PERSONS,
   clearAllVaultData,
   createDefaultPerson,
   deleteAdvisorReport,
+  deleteCareVisitRecord,
   deleteCheckInEntry,
   deleteDiagnosisRecord,
+  deleteExerciseRecord,
   deleteMeasurementRecord,
   deleteMedicationRecord,
+  deleteVaccinationRecord,
   deleteRecordsBatchByIds,
   isVaultLockEnabled,
   loadAllAdvisorReports,
+  loadAllCareVisits,
   loadAllDiagnoses,
   loadAllEntries,
+  loadAllExercises,
   loadAllMeasurements,
   loadAllMedications,
+  loadAllVaccinations,
   loadPreferences,
   saveAdvisorReport,
   saveAdvisorReportsBatch,
+  saveCareVisitRecord,
+  saveCareVisitRecordsBatch,
   saveCheckInEntriesBatch,
   saveCheckInEntry,
   saveDiagnosisRecord,
   saveDiagnosisRecordsBatch,
+  saveExerciseRecord,
+  saveExerciseRecordsBatch,
   saveMeasurementRecord,
   saveMeasurementRecordsBatch,
   saveMedicationRecord,
   saveMedicationRecordsBatch,
+  saveVaccinationRecord,
+  saveVaccinationRecordsBatch,
   savePreferences,
 } from './lib/cryptoDb';
 import {
@@ -92,6 +114,9 @@ import { CheckInView } from './components/CheckInView';
 import { MeasurementsView } from './components/MeasurementsView';
 import { DiagnosesView } from './components/DiagnosesView';
 import { MedicationsView } from './components/MedicationsView';
+import { VaccinationsView } from './components/VaccinationsView';
+import { CareVisitsView } from './components/CareVisitsView';
+import { ExerciseView } from './components/ExerciseView';
 import { PatternsView } from './components/PatternsView';
 import { AdvisorView } from './components/AdvisorView';
 import { HistoryVaultView } from './components/HistoryVaultView';
@@ -102,6 +127,9 @@ const NAV_ITEMS: Array<{ id: NavTab; labelKey: string; icon: typeof Activity }> 
   { id: 'checkin', labelKey: 'nav.checkin', icon: Activity },
   { id: 'vitals', labelKey: 'nav.vitals', icon: HeartPulse },
   { id: 'medications', labelKey: 'person.medsShort', icon: Pill },
+  { id: 'vaccinations', labelKey: 'person.vacsShort', icon: Syringe },
+  { id: 'care', labelKey: 'person.careShort', icon: BriefcaseMedical },
+  { id: 'exercise', labelKey: 'person.exerciseShort', icon: Dumbbell },
   { id: 'patterns', labelKey: 'nav.patterns', icon: TrendingUp },
   { id: 'advisor', labelKey: 'nav.advisor', icon: Sparkles },
   { id: 'history', labelKey: 'nav.history', icon: Database },
@@ -116,6 +144,9 @@ export default function App() {
   const [measurements, setMeasurements] = useState<MeasurementRecord[]>([]);
   const [diagnoses, setDiagnoses] = useState<DiagnosisRecord[]>([]);
   const [medications, setMedications] = useState<MedicationRecord[]>([]);
+  const [vaccinations, setVaccinations] = useState<VaccinationRecord[]>([]);
+  const [careVisits, setCareVisits] = useState<CareVisitRecord[]>([]);
+  const [exercises, setExercises] = useState<ExerciseRecord[]>([]);
   const [reports, setReports] = useState<AdvisorReport[]>([]);
   const [prefs, setPrefs] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const prefsRef = useRef<AppPreferences>(DEFAULT_PREFERENCES);
@@ -147,6 +178,9 @@ export default function App() {
           loadedMeasurements,
           loadedDiagnoses,
           loadedMedications,
+          loadedVaccinations,
+          loadedCareVisits,
+          loadedExercises,
           loadedReports,
         ] = await Promise.all([
           isVaultLockEnabled(),
@@ -155,6 +189,9 @@ export default function App() {
           loadAllMeasurements(),
           loadAllDiagnoses(),
           loadAllMedications(),
+          loadAllVaccinations(),
+          loadAllCareVisits(),
+          loadAllExercises(),
           loadAllAdvisorReports(),
         ]);
         if (!active) return;
@@ -169,6 +206,9 @@ export default function App() {
         setMeasurements(loadedMeasurements);
         setDiagnoses(loadedDiagnoses);
         setMedications(loadedMedications);
+        setVaccinations(loadedVaccinations);
+        setCareVisits(loadedCareVisits);
+        setExercises(loadedExercises);
         setReports(loadedReports);
         setShowWalkthrough(!mergedPrefs.hasCompletedWalkthrough);
         if (userChangedLangRef.current && mergedPrefs.language !== loadedPrefs.language) {
@@ -284,6 +324,84 @@ export default function App() {
 
   const hiddenCatalogCount = (prefs.hiddenCatalogIds ?? []).length;
 
+  const vaccineCatalog = useMemo<VaccineCatalogItem[]>(() => {
+    const hiddenVacs = new Set(prefs.hiddenVaccineIds ?? []);
+    const vacOverrides = prefs.vaccineOverrides ?? {};
+    const localizedDefaults = DEFAULT_VACCINES.map((v) => {
+      const ov = vacOverrides[v.id];
+      const defNameKey = `vac.def.${v.id}`;
+      const defDescKey = `vac.defDesc.${v.id}`;
+      const localizedName = translate(language, defNameKey);
+      const localizedDesc = translate(language, defDescKey);
+      return {
+        ...v,
+        name: ov?.name?.trim() || (localizedName !== defNameKey ? localizedName : v.name),
+        description:
+          ov?.description !== undefined
+            ? ov.description
+            : localizedDesc !== defDescKey
+              ? localizedDesc
+              : v.description,
+      };
+    });
+    const customs = (prefs.customVaccines ?? []).map((v) => {
+      const ov = vacOverrides[v.id];
+      return ov
+        ? { ...v, name: ov.name?.trim() || v.name, description: ov.description ?? v.description }
+        : v;
+    });
+    return [...localizedDefaults, ...customs].filter((v) => !hiddenVacs.has(v.id));
+  }, [language, prefs.customVaccines, prefs.vaccineOverrides, prefs.hiddenVaccineIds]);
+
+  const hiddenVaccinesCount = (prefs.hiddenVaccineIds ?? []).length;
+
+  const allVaccinationsCountByVaccine = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const v of vaccinations) {
+      counts[v.vaccineId] = (counts[v.vaccineId] ?? 0) + 1;
+    }
+    return counts;
+  }, [vaccinations]);
+
+  const exerciseTypesCatalog = useMemo<ExerciseTypeItem[]>(() => {
+    const hiddenTypes = new Set(prefs.hiddenExerciseTypeIds ?? []);
+    const typeOverrides = prefs.exerciseTypeOverrides ?? {};
+    const localizedDefaults = DEFAULT_EXERCISE_TYPES.map((et) => {
+      const ov = typeOverrides[et.id];
+      const defNameKey = `ex.def.${et.id}`;
+      const defDescKey = `ex.defDesc.${et.id}`;
+      const localizedName = translate(language, defNameKey);
+      const localizedDesc = translate(language, defDescKey);
+      return {
+        ...et,
+        name: ov?.name?.trim() || (localizedName !== defNameKey ? localizedName : et.name),
+        description:
+          ov?.description !== undefined
+            ? ov.description
+            : localizedDesc !== defDescKey
+              ? localizedDesc
+              : et.description,
+      };
+    });
+    const customs = (prefs.customExerciseTypes ?? []).map((et) => {
+      const ov = typeOverrides[et.id];
+      return ov
+        ? { ...et, name: ov.name?.trim() || et.name, description: ov.description ?? et.description }
+        : et;
+    });
+    return [...localizedDefaults, ...customs].filter((et) => !hiddenTypes.has(et.id));
+  }, [language, prefs.customExerciseTypes, prefs.exerciseTypeOverrides, prefs.hiddenExerciseTypeIds]);
+
+  const hiddenExerciseTypesCount = (prefs.hiddenExerciseTypeIds ?? []).length;
+
+  const allExercisesCountByType = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const ex of exercises) {
+      counts[ex.exerciseTypeId] = (counts[ex.exerciseTypeId] ?? 0) + 1;
+    }
+    return counts;
+  }, [exercises]);
+
   const updatePrefs = (updater: (prev: AppPreferences) => AppPreferences): Promise<void> => {
     const next = updater(prefsRef.current);
     prefsRef.current = next;
@@ -341,6 +459,21 @@ export default function App() {
     [medications, activePerson.id, fallbackPersonId]
   );
 
+  const personVaccinations = useMemo(
+    () => vaccinations.filter((v) => (v.personId ?? fallbackPersonId) === activePerson.id),
+    [vaccinations, activePerson.id, fallbackPersonId]
+  );
+
+  const personCareVisits = useMemo(
+    () => careVisits.filter((c) => (c.personId ?? fallbackPersonId) === activePerson.id),
+    [careVisits, activePerson.id, fallbackPersonId]
+  );
+
+  const personExercises = useMemo(
+    () => exercises.filter((ex) => (ex.personId ?? fallbackPersonId) === activePerson.id),
+    [exercises, activePerson.id, fallbackPersonId]
+  );
+
   const personReports = useMemo(
     () => reports.filter((r) => (r.personId ?? fallbackPersonId) === activePerson.id),
     [reports, activePerson.id, fallbackPersonId]
@@ -351,6 +484,9 @@ export default function App() {
     measurements: measurements.filter((m) => (m.personId ?? fallbackPersonId) === personId).length,
     diagnoses: diagnoses.filter((d) => (d.personId ?? fallbackPersonId) === personId).length,
     medications: medications.filter((m) => (m.personId ?? fallbackPersonId) === personId).length,
+    vaccinations: vaccinations.filter((v) => (v.personId ?? fallbackPersonId) === personId).length,
+    careVisits: careVisits.filter((c) => (c.personId ?? fallbackPersonId) === personId).length,
+    exercises: exercises.filter((ex) => (ex.personId ?? fallbackPersonId) === personId).length,
     reports: reports.filter((r) => (r.personId ?? fallbackPersonId) === personId).length,
   });
 
@@ -399,6 +535,15 @@ export default function App() {
     const medicationIds = medications
       .filter((m) => (m.personId ?? fallbackPersonId) === personId)
       .map((m) => m.id);
+    const vaccinationIds = vaccinations
+      .filter((v) => (v.personId ?? fallbackPersonId) === personId)
+      .map((v) => v.id);
+    const careVisitIds = careVisits
+      .filter((c) => (c.personId ?? fallbackPersonId) === personId)
+      .map((c) => c.id);
+    const exerciseIds = exercises
+      .filter((ex) => (ex.personId ?? fallbackPersonId) === personId)
+      .map((ex) => ex.id);
     const reportIds = reports
       .filter((r) => (r.personId ?? fallbackPersonId) === personId)
       .map((r) => r.id);
@@ -408,6 +553,9 @@ export default function App() {
       measurementIds,
       diagnosisIds,
       medicationIds,
+      vaccinationIds,
+      careVisitIds,
+      exerciseIds,
       reportIds,
     });
 
@@ -415,12 +563,18 @@ export default function App() {
     const measIdSet = new Set(measurementIds);
     const diagIdSet = new Set(diagnosisIds);
     const medIdSet = new Set(medicationIds);
+    const vacIdSet = new Set(vaccinationIds);
+    const careIdSet = new Set(careVisitIds);
+    const exIdSet = new Set(exerciseIds);
     const repIdSet = new Set(reportIds);
 
     setEntries((prev) => prev.filter((e) => !entryIdSet.has(e.id)));
     setMeasurements((prev) => prev.filter((m) => !measIdSet.has(m.id)));
     setDiagnoses((prev) => prev.filter((d) => !diagIdSet.has(d.id)));
     setMedications((prev) => prev.filter((m) => !medIdSet.has(m.id)));
+    setVaccinations((prev) => prev.filter((v) => !vacIdSet.has(v.id)));
+    setCareVisits((prev) => prev.filter((c) => !careIdSet.has(c.id)));
+    setExercises((prev) => prev.filter((ex) => !exIdSet.has(ex.id)));
     setReports((prev) => prev.filter((r) => !repIdSet.has(r.id)));
 
     setEditingEntryId(null);
@@ -640,12 +794,256 @@ export default function App() {
     setMedications(reloaded);
   };
 
+  const handleSaveVaccination = async (rec: VaccinationRecord) => {
+    const linked: VaccinationRecord = {
+      ...rec,
+      personId: rec.personId ?? activePerson.id,
+    };
+    await saveVaccinationRecord(linked);
+    setVaccinations((prev) =>
+      [linked, ...prev.filter((v) => v.id !== linked.id)].sort((a, b) => {
+        const tsDiff = (b.timestamp ?? 0) - (a.timestamp ?? 0);
+        if (tsDiff !== 0) return tsDiff;
+        return (b.dateKey || '').localeCompare(a.dateKey || '');
+      })
+    );
+  };
+
+  const handleDeleteVaccination = async (id: string) => {
+    await deleteVaccinationRecord(id);
+    setVaccinations((prev) => prev.filter((v) => v.id !== id));
+  };
+
+  const handleImportVaccinations = async (imported: VaccinationRecord[]) => {
+    await saveVaccinationRecordsBatch(imported);
+    const reloaded = await loadAllVaccinations();
+    setVaccinations(reloaded);
+  };
+
+  const handleAddVaccine = async (name: string, description?: string): Promise<VaccineCatalogItem | null> => {
+    const cleaned = name.trim();
+    if (!cleaned) return null;
+    const slug = cleaned.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'vaccine';
+    const created: VaccineCatalogItem = {
+      id: `vac_custom_${slug}_${Date.now().toString(36)}`,
+      name: cleaned.slice(0, 80),
+      description: description?.trim() ? description.trim().slice(0, 160) : undefined,
+      isCustom: true,
+    };
+    await updatePrefs((prev) => ({
+      ...prev,
+      customVaccines: [...(prev.customVaccines ?? []), created],
+    }));
+    return created;
+  };
+
+  const handleUpdateVaccine = async (id: string, name: string, description?: string) => {
+    const cleanedName = name.trim().slice(0, 80);
+    const cleanedDesc = description?.trim() ? description.trim().slice(0, 160) : '';
+    if (!cleanedName) return;
+    await updatePrefs((prev) => {
+      const nextCustoms = (prev.customVaccines ?? []).map((v) =>
+        v.id === id ? { ...v, name: cleanedName, description: cleanedDesc || undefined } : v
+      );
+      const nextOverrides = {
+        ...(prev.vaccineOverrides ?? {}),
+        [id]: { name: cleanedName, description: cleanedDesc },
+      };
+      return {
+        ...prev,
+        customVaccines: nextCustoms,
+        vaccineOverrides: nextOverrides,
+      };
+    });
+    const affected = vaccinations.filter((v) => v.vaccineId === id && v.vaccineName !== cleanedName);
+    if (affected.length > 0) {
+      const updated = affected.map((v) => ({ ...v, vaccineName: cleanedName }));
+      await saveVaccinationRecordsBatch(updated);
+      const updatedMap = new Map(updated.map((v) => [v.id, v]));
+      setVaccinations((prev) => prev.map((v) => updatedMap.get(v.id) ?? v));
+    }
+  };
+
+  const handleDeleteVaccine = async (id: string) => {
+    await updatePrefs((prev) => {
+      const isDefault = DEFAULT_VACCINE_IDS.has(id);
+      const nextCustoms = (prev.customVaccines ?? []).filter((v) => v.id !== id);
+      const nextHidden = isDefault
+        ? Array.from(new Set([...(prev.hiddenVaccineIds ?? []), id]))
+        : prev.hiddenVaccineIds ?? [];
+      return {
+        ...prev,
+        customVaccines: nextCustoms,
+        hiddenVaccineIds: nextHidden,
+      };
+    });
+  };
+
+  const handleRestoreDefaultVaccines = async () => {
+    await updatePrefs((prev) => ({
+      ...prev,
+      hiddenVaccineIds: [],
+    }));
+  };
+
+  const handleImportCustomVaccines = async (imported: VaccineCatalogItem[]) => {
+    await updatePrefs((prev) => {
+      const merged = new Map<string, VaccineCatalogItem>();
+      for (const v of prev.customVaccines ?? []) merged.set(v.id, v);
+      for (const v of imported) merged.set(v.id, { ...v, isCustom: true });
+      return {
+        ...prev,
+        customVaccines: Array.from(merged.values()),
+      };
+    });
+  };
+
+  // Dental Care & Physiotherapy CRUD handlers
+  const handleSaveCareVisit = async (rec: CareVisitRecord) => {
+    const linked: CareVisitRecord = {
+      ...rec,
+      personId: rec.personId ?? activePerson.id,
+    };
+    await saveCareVisitRecord(linked);
+    setCareVisits((prev) =>
+      [linked, ...prev.filter((c) => c.id !== linked.id)].sort((a, b) => {
+        const tsDiff = (b.timestamp ?? 0) - (a.timestamp ?? 0);
+        if (tsDiff !== 0) return tsDiff;
+        return (b.dateKey || '').localeCompare(a.dateKey || '');
+      })
+    );
+  };
+
+  const handleDeleteCareVisit = async (id: string) => {
+    await deleteCareVisitRecord(id);
+    setCareVisits((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleImportCareVisits = async (imported: CareVisitRecord[]) => {
+    await saveCareVisitRecordsBatch(imported);
+    const reloaded = await loadAllCareVisits();
+    setCareVisits(reloaded);
+  };
+
+  // Daily Exercise & Exercise Types CRUD handlers
+  const handleSaveExercise = async (rec: ExerciseRecord) => {
+    const linked: ExerciseRecord = {
+      ...rec,
+      personId: rec.personId ?? activePerson.id,
+    };
+    await saveExerciseRecord(linked);
+    setExercises((prev) =>
+      [linked, ...prev.filter((ex) => ex.id !== linked.id)].sort((a, b) => {
+        const tsDiff = (b.timestamp ?? 0) - (a.timestamp ?? 0);
+        if (tsDiff !== 0) return tsDiff;
+        return (b.dateKey || '').localeCompare(a.dateKey || '');
+      })
+    );
+  };
+
+  const handleDeleteExercise = async (id: string) => {
+    await deleteExerciseRecord(id);
+    setExercises((prev) => prev.filter((ex) => ex.id !== id));
+  };
+
+  const handleImportExercises = async (imported: ExerciseRecord[]) => {
+    await saveExerciseRecordsBatch(imported);
+    const reloaded = await loadAllExercises();
+    setExercises(reloaded);
+  };
+
+  const handleAddExerciseType = async (
+    name: string,
+    description?: string
+  ): Promise<ExerciseTypeItem | null> => {
+    const cleaned = name.trim();
+    if (!cleaned) return null;
+    const slug = cleaned.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'exercise';
+    const created: ExerciseTypeItem = {
+      id: `ex_custom_${slug}_${Date.now().toString(36)}`,
+      name: cleaned.slice(0, 80),
+      description: description?.trim() ? description.trim().slice(0, 160) : undefined,
+      isCustom: true,
+    };
+    await updatePrefs((prev) => ({
+      ...prev,
+      customExerciseTypes: [...(prev.customExerciseTypes ?? []), created],
+    }));
+    return created;
+  };
+
+  const handleUpdateExerciseType = async (id: string, name: string, description?: string) => {
+    const cleanedName = name.trim().slice(0, 80);
+    const cleanedDesc = description?.trim() ? description.trim().slice(0, 160) : '';
+    if (!cleanedName) return;
+    await updatePrefs((prev) => {
+      const nextCustoms = (prev.customExerciseTypes ?? []).map((et) =>
+        et.id === id ? { ...et, name: cleanedName, description: cleanedDesc || undefined } : et
+      );
+      const nextOverrides = {
+        ...(prev.exerciseTypeOverrides ?? {}),
+        [id]: { name: cleanedName, description: cleanedDesc },
+      };
+      return {
+        ...prev,
+        customExerciseTypes: nextCustoms,
+        exerciseTypeOverrides: nextOverrides,
+      };
+    });
+    const affected = exercises.filter(
+      (ex) => ex.exerciseTypeId === id && ex.exerciseTypeName !== cleanedName
+    );
+    if (affected.length > 0) {
+      const updated = affected.map((ex) => ({ ...ex, exerciseTypeName: cleanedName }));
+      await saveExerciseRecordsBatch(updated);
+      const updatedMap = new Map(updated.map((ex) => [ex.id, ex]));
+      setExercises((prev) => prev.map((ex) => updatedMap.get(ex.id) ?? ex));
+    }
+  };
+
+  const handleDeleteExerciseType = async (id: string) => {
+    await updatePrefs((prev) => {
+      const isDefault = DEFAULT_EXERCISE_TYPE_IDS.has(id);
+      const nextCustoms = (prev.customExerciseTypes ?? []).filter((et) => et.id !== id);
+      const nextHidden = isDefault
+        ? Array.from(new Set([...(prev.hiddenExerciseTypeIds ?? []), id]))
+        : prev.hiddenExerciseTypeIds ?? [];
+      return {
+        ...prev,
+        customExerciseTypes: nextCustoms,
+        hiddenExerciseTypeIds: nextHidden,
+      };
+    });
+  };
+
+  const handleRestoreDefaultExerciseTypes = async () => {
+    await updatePrefs((prev) => ({
+      ...prev,
+      hiddenExerciseTypeIds: [],
+    }));
+  };
+
+  const handleImportCustomExerciseTypes = async (imported: ExerciseTypeItem[]) => {
+    await updatePrefs((prev) => {
+      const merged = new Map<string, ExerciseTypeItem>();
+      for (const et of prev.customExerciseTypes ?? []) merged.set(et.id, et);
+      for (const et of imported) merged.set(et.id, { ...et, isCustom: true });
+      return {
+        ...prev,
+        customExerciseTypes: Array.from(merged.values()),
+      };
+    });
+  };
+
   const handleClearAllData = async () => {
     await clearAllVaultData();
     setEntries([]);
     setMeasurements([]);
     setDiagnoses([]);
     setMedications([]);
+    setVaccinations([]);
+    setCareVisits([]);
+    setExercises([]);
     setReports([]);
     setEditingEntryId(null);
   };
@@ -818,6 +1216,11 @@ export default function App() {
       parameters: parametersCatalog,
       diagnoses: personDiagnoses,
       medications: personMedications,
+      vaccinations: personVaccinations,
+      vaccines: vaccineCatalog,
+      careVisits: personCareVisits,
+      exercises: personExercises,
+      exerciseTypes: exerciseTypesCatalog,
       summaries,
       correlations,
       reliefStats,
@@ -851,7 +1254,7 @@ export default function App() {
             MyHealthPro
           </button>
 
-          <nav aria-label={t('nav.primaryAria')} className="hidden md:flex items-center gap-5 lg:gap-6">
+          <nav aria-label={t('nav.primaryAria')} className="hidden md:flex items-center gap-3 lg:gap-4 overflow-x-auto min-w-0">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -859,7 +1262,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`text-sm font-semibold whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D7377] ${
+                  className={`text-xs lg:text-sm font-semibold whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D7377] ${
                     active
                       ? 'border-[#0D7377] dark:border-teal-400 text-[#0D7377] dark:text-teal-300'
                       : 'border-transparent text-[var(--neu-ink-muted)] hover:text-[var(--neu-ink)]'
@@ -921,9 +1324,18 @@ export default function App() {
               isDiagnosesActive={activeTab === 'diagnoses'}
               medicationsCount={personMedications.length}
               isMedicationsActive={activeTab === 'medications'}
+              vaccinationsCount={personVaccinations.length}
+              isVaccinationsActive={activeTab === 'vaccinations'}
+              careVisitsCount={personCareVisits.length}
+              isCareActive={activeTab === 'care'}
+              exercisesCount={personExercises.length}
+              isExerciseActive={activeTab === 'exercise'}
               onSelectPerson={handleSelectPerson}
               onOpenDiagnoses={() => setActiveTab('diagnoses')}
               onOpenMedications={() => setActiveTab('medications')}
+              onOpenVaccinations={() => setActiveTab('vaccinations')}
+              onOpenCare={() => setActiveTab('care')}
+              onOpenExercise={() => setActiveTab('exercise')}
               onOpenManager={() => setShowPersonManager(true)}
             />
 
@@ -996,6 +1408,56 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'vaccinations' && (
+              <VaccinationsView
+                persons={persons}
+                activePerson={activePerson}
+                onSelectPerson={handleSelectPerson}
+                vaccinations={personVaccinations}
+                allVaccinationsCountByVaccine={allVaccinationsCountByVaccine}
+                vaccines={vaccineCatalog}
+                hiddenVaccinesCount={hiddenVaccinesCount}
+                onSaveVaccination={handleSaveVaccination}
+                onDeleteVaccination={handleDeleteVaccination}
+                onAddVaccine={handleAddVaccine}
+                onUpdateVaccine={handleUpdateVaccine}
+                onDeleteVaccine={handleDeleteVaccine}
+                onRestoreDefaultVaccines={handleRestoreDefaultVaccines}
+                onExportPDF={handleExportPDF}
+              />
+            )}
+
+            {activeTab === 'care' && (
+              <CareVisitsView
+                persons={persons}
+                activePerson={activePerson}
+                onSelectPerson={handleSelectPerson}
+                careVisits={personCareVisits}
+                onSaveCareVisit={handleSaveCareVisit}
+                onDeleteCareVisit={handleDeleteCareVisit}
+                onExportPDF={handleExportPDF}
+              />
+            )}
+
+            {activeTab === 'exercise' && (
+              <ExerciseView
+                persons={persons}
+                activePerson={activePerson}
+                onSelectPerson={handleSelectPerson}
+                exercises={personExercises}
+                allExercisesCountByType={allExercisesCountByType}
+                exerciseTypes={exerciseTypesCatalog}
+                hiddenExerciseTypesCount={hiddenExerciseTypesCount}
+                onSaveExercise={handleSaveExercise}
+                onDeleteExercise={handleDeleteExercise}
+                onAddExerciseType={handleAddExerciseType}
+                onUpdateExerciseType={handleUpdateExerciseType}
+                onDeleteExerciseType={handleDeleteExerciseType}
+                onRestoreDefaultExerciseTypes={handleRestoreDefaultExerciseTypes}
+                onExportPDF={handleExportPDF}
+              />
+            )}
+
             {activeTab === 'patterns' && (
               <PatternsView
                 key={activePerson.id}
@@ -1016,6 +1478,11 @@ export default function App() {
                 parameters={parametersCatalog}
                 diagnoses={personDiagnoses}
                 medications={personMedications}
+                vaccinations={personVaccinations}
+                vaccines={vaccineCatalog}
+                careVisits={personCareVisits}
+                exercises={personExercises}
+                exerciseTypes={exerciseTypesCatalog}
                 triggerCatalog={triggerCatalog}
                 overrides={overrides}
                 advisorSettings={prefs.advisor}
@@ -1040,6 +1507,14 @@ export default function App() {
                 allDiagnosesForBackup={diagnoses}
                 medications={personMedications}
                 allMedicationsForBackup={medications}
+                vaccinations={personVaccinations}
+                allVaccinationsForBackup={vaccinations}
+                customVaccinesForBackup={prefs.customVaccines ?? []}
+                careVisits={personCareVisits}
+                allCareVisitsForBackup={careVisits}
+                exercises={personExercises}
+                allExercisesForBackup={exercises}
+                customExerciseTypesForBackup={prefs.customExerciseTypes ?? []}
                 reports={personReports}
                 allReportsForBackup={reports}
                 persons={persons}
@@ -1061,6 +1536,11 @@ export default function App() {
                 onImportCustomParameters={handleImportCustomParameters}
                 onImportDiagnoses={handleImportDiagnoses}
                 onImportMedications={handleImportMedications}
+                onImportVaccinations={handleImportVaccinations}
+                onImportCustomVaccines={handleImportCustomVaccines}
+                onImportCareVisits={handleImportCareVisits}
+                onImportExercises={handleImportExercises}
+                onImportCustomExerciseTypes={handleImportCustomExerciseTypes}
                 onImportReports={handleImportReports}
                 onImportPersons={handleImportPersons}
                 onLoadSampleData={handleLoadSampleData}
@@ -1092,6 +1572,18 @@ export default function App() {
           onOpenPersonMedications={(personId) => {
             handleSelectPerson(personId);
             setActiveTab('medications');
+          }}
+          onOpenPersonVaccinations={(personId) => {
+            handleSelectPerson(personId);
+            setActiveTab('vaccinations');
+          }}
+          onOpenPersonCare={(personId) => {
+            handleSelectPerson(personId);
+            setActiveTab('care');
+          }}
+          onOpenPersonExercise={(personId) => {
+            handleSelectPerson(personId);
+            setActiveTab('exercise');
           }}
           onOpenPersonVitals={(personId) => {
             handleSelectPerson(personId);
@@ -1130,7 +1622,7 @@ export default function App() {
         aria-label={t('nav.mobileAria')}
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--neu-bg)]/95 backdrop-blur-md border-t border-[var(--neu-divider)] pb-safe"
       >
-        <div className="grid grid-cols-7 items-center h-14 px-1">
+        <div className="flex items-center justify-between overflow-x-auto gap-0.5 h-14 px-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -1139,7 +1631,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                className={`min-h-[44px] min-w-[52px] flex-1 shrink-0 flex flex-col items-center justify-center rounded-xl transition-colors cursor-pointer ${
                   active
                     ? 'text-[#0D7377] dark:text-teal-300 font-bold'
                     : 'text-[var(--neu-ink-muted)] font-medium'

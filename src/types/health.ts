@@ -249,6 +249,100 @@ export interface MedicationRecord {
   updatedAt: number;
 }
 
+export interface VaccineCatalogItem {
+  id: string;
+  name: string;
+  description?: string;
+  isCustom?: boolean;
+}
+
+export interface VaccineCatalogOverride {
+  name: string;
+  description?: string;
+}
+
+export interface VaccinationRecord {
+  id: string;
+  personId?: string;
+  vaccineId: string;
+  vaccineName: string;
+  /** YYYY-MM-DD vaccination date */
+  dateKey: string;
+  /** HH:MM 24h vaccination time */
+  time: string;
+  /** Epoch ms combining dateKey + time */
+  timestamp: number;
+  /** Optional dose / booster label (e.g., "Dose 1", "Booster", "Annual") */
+  doseNumber?: string;
+  /** Optional manufacturer / brand / batch or lot number */
+  batchNumber?: string;
+  /** Optional clinic / doctor / location */
+  location?: string;
+  /** Optional YYYY-MM-DD next booster due date */
+  nextDueDate?: string;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type CareDiscipline = 'dental' | 'physio';
+
+export interface CareVisitRecord {
+  id: string;
+  personId?: string;
+  discipline: CareDiscipline;
+  treatmentType: string;
+  /** YYYY-MM-DD visit date */
+  dateKey: string;
+  /** HH:MM 24h visit time */
+  time: string;
+  /** Epoch ms combining dateKey + time */
+  timestamp: number;
+  /** Description of the dental or physiotherapy treatment */
+  description: string;
+  /** Optional practitioner / clinic name */
+  providerName?: string;
+  /** Optional YYYY-MM-DD next scheduled appointment */
+  nextVisitDate?: string;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ExerciseTypeItem {
+  id: string;
+  name: string;
+  description?: string;
+  isCustom?: boolean;
+}
+
+export interface ExerciseTypeOverride {
+  name: string;
+  description?: string;
+}
+
+export interface ExerciseRecord {
+  id: string;
+  personId?: string;
+  exerciseTypeId: string;
+  exerciseTypeName: string;
+  /** YYYY-MM-DD exercise date */
+  dateKey: string;
+  /** HH:MM 24h exercise time */
+  time: string;
+  /** Epoch ms combining dateKey + time */
+  timestamp: number;
+  /** Hours part of duration (>= 0) */
+  hours: number;
+  /** Minutes part of duration (0..59) */
+  minutes: number;
+  /** Total duration in minutes (hours * 60 + minutes) */
+  totalMinutes: number;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface CatalogItemOverride {
   label: string;
   category?: SymptomCategory | ContextCategory | 'Relief';
@@ -287,6 +381,12 @@ export interface AppPreferences {
   hiddenCatalogIds?: string[];
   customParameters?: MeasurementParameter[];
   hiddenParameterIds?: string[];
+  customVaccines?: VaccineCatalogItem[];
+  vaccineOverrides?: Record<string, VaccineCatalogOverride>;
+  hiddenVaccineIds?: string[];
+  customExerciseTypes?: ExerciseTypeItem[];
+  exerciseTypeOverrides?: Record<string, ExerciseTypeOverride>;
+  hiddenExerciseTypeIds?: string[];
   advisor: AdvisorSettings;
 }
 
@@ -295,6 +395,9 @@ export type NavTab =
   | 'vitals'
   | 'diagnoses'
   | 'medications'
+  | 'vaccinations'
+  | 'care'
+  | 'exercise'
   | 'patterns'
   | 'advisor'
   | 'history'

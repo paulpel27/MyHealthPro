@@ -20,6 +20,10 @@ import {
   MessageSquarePlus,
   Send,
   ShieldAlert,
+  HelpCircle,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type {
   AdvisorConnectionProfile,
@@ -27,16 +31,22 @@ import type {
   AdvisorProviderId,
   AdvisorReport,
   AdvisorSettings,
+  CareVisitRecord,
   CatalogItem,
   CatalogItemOverride,
   CheckInEntry,
   DiagnosisRecord,
+  ExerciseRecord,
+  ExerciseTypeItem,
   MeasurementParameter,
   MeasurementRecord,
   MedicationRecord,
   PersonProfile,
+  VaccinationRecord,
+  VaccineCatalogItem,
 } from '../types/health';
 import { getDateKey } from '../data/catalog';
+import { formatDurationParts } from '../data/careAndExercise';
 import {
   computeLocalCorrelations,
   computeReliefEffectiveness,
@@ -62,6 +72,11 @@ interface AdvisorViewProps {
   parameters?: MeasurementParameter[];
   diagnoses: DiagnosisRecord[];
   medications: MedicationRecord[];
+  vaccinations?: VaccinationRecord[];
+  vaccines?: VaccineCatalogItem[];
+  careVisits?: CareVisitRecord[];
+  exercises?: ExerciseRecord[];
+  exerciseTypes?: ExerciseTypeItem[];
   triggerCatalog: CatalogItem[];
   overrides?: Record<string, CatalogItemOverride>;
   advisorSettings: AdvisorSettings;
@@ -82,6 +97,11 @@ export const AdvisorView: React.FC<AdvisorViewProps> = ({
   parameters = [],
   diagnoses,
   medications,
+  vaccinations = [],
+  vaccines = [],
+  careVisits = [],
+  exercises = [],
+  exerciseTypes = [],
   triggerCatalog,
   overrides,
   advisorSettings,
@@ -117,6 +137,7 @@ export const AdvisorView: React.FC<AdvisorViewProps> = ({
   const [baseUrl, setBaseUrl] = useState<string>(advisorSettings.baseUrl);
   const [profileName, setProfileName] = useState<string>('');
   const [showKey, setShowKey] = useState(false);
+  const [showKeyGuide, setShowKeyGuide] = useState(() => !advisorSettings.apiKey?.trim());
 
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -258,6 +279,46 @@ export const AdvisorView: React.FC<AdvisorViewProps> = ({
       return `- ${m.medicine}${doseStr ? ` (${doseStr})` : ''} · ${period}${m.notes ? ` — ${t('common.notes')}: ${m.notes}` : ''}`;
     });
   }, [medications, t]);
+
+  const vaccinationSummary = useMemo(() => {
+    const vacMap = new Map(vaccines.map((v) => [v.id, v.name]));
+    return vaccinations.slice(0, 25).map((v) => {
+      const name = vacMap.get(v.vaccineId) ?? v.vaccineName;
+      const meta = [
+        v.doseNumber || null,
+        v.batchNumber ? `${t('vac.batchShort')}: ${v.batchNumber}` : null,
+        v.location || null,
+        v.nextDueDate ? t('vac.nextDuePrefix', { date: v.nextDueDate }) : null,
+      ]
+        .filter(Boolean)
+        .join('; ');
+      return `- ${name} (${v.dateKey} ${v.time})${meta ? ` · ${meta}` : ''}${v.notes ? ` — ${t('common.notes')}: ${v.notes}` : ''}`;
+    });
+  }, [vaccinations, vaccines, t]);
+
+  const careVisitsSummary = useMemo(() => {
+    return careVisits.slice(0, 20).map((c) => {
+      const disc = c.discipline === 'dental' ? t('care.dental') : t('care.physio');
+      const meta = [
+        c.providerName || null,
+        c.nextVisitDate ? t('care.nextVisitShort', { date: c.nextVisitDate }) : null,
+      ]
+        .filter(Boolean)
+        .join('; ');
+      return `- [${disc}] ${c.treatmentType} (${c.dateKey} ${c.time})${meta ? ` · ${meta}` : ''}: ${c.description}${c.notes ? ` — ${t('common.notes')}: ${c.notes}` : ''}`;
+    });
+  }, [careVisits, t]);
+
+  const exerciseSummary = useMemo(() => {
+    const typeMap = new Map(exerciseTypes.map((et) => [et.id, et.name]));
+    const hShort = t('ex.hourShort');
+    const mShort = t('ex.minShort');
+    return exercises.slice(0, 25).map((ex) => {
+      const name = typeMap.get(ex.exerciseTypeId) ?? ex.exerciseTypeName;
+      const dur = formatDurationParts(ex.totalMinutes, hShort, mShort);
+      return `- ${name} (${ex.dateKey} ${ex.time}) · ${dur} (${ex.totalMinutes} min)${ex.notes ? ` — ${ex.notes}` : ''}`;
+    });
+  }, [exercises, exerciseTypes, t]);
 
   const preset = useMemo(() => getProviderPreset(provider), [provider]);
   const localizedPreset = useMemo(() => providerMeta(provider), [providerMeta, provider]);
@@ -526,6 +587,9 @@ export const AdvisorView: React.FC<AdvisorViewProps> = ({
         latestMeasurements: latestMeasurementsSummary,
         officialDiagnoses: officialDiagnosesSummary,
         medicationUsage: medicationUsageSummary,
+        vaccinations: vaccinationSummary,
+        careVisits: careVisitsSummary,
+        exercises: exerciseSummary,
         recentEntries: recentSnapshots,
       });
 
@@ -712,9 +776,21 @@ export const AdvisorView: React.FC<AdvisorViewProps> = ({
             </div>
 
             <div>
-              <label htmlFor="advisor-apikey" className="block text-xs font-semibold text-[var(--neu-ink-muted)] mb-1.5">
-                {t('advisor.apiKeyLabel')} {preset.requiresApiKey ? t('advisor.requiredTag') : t('advisor.optionalLocalTag')}
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label htmlFor="advisor-apikey" className="text-xs font-semibold text-[var(--neu-ink-muted)]">
+                  {t('advisor.apiKeyLabel')} {preset.requiresApiKey ? t('advisor.requiredTag') : t('advisor.optionalLocalTag')}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowKeyGuide((v) => !v)}
+                  aria-expanded={showKeyGuide}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D7377] dark:text-[#2dd4bf] hover:underline cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>{t('apikey.howToGetToggle')}</span>
+                  {showKeyGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
               <div className="relative flex items-center">
                 <KeyRound className="w-4 h-4 text-[var(--neu-ink-muted)] absolute start-3.5 pointer-events-none" />
                 <input
@@ -739,6 +815,37 @@ export const AdvisorView: React.FC<AdvisorViewProps> = ({
                   {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+
+              {showKeyGuide && (
+                <div className="mt-2.5 neu-inset rounded-xl p-3.5 space-y-2.5 text-xs text-[var(--neu-ink)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[var(--neu-ink)]">
+                      {t('apikey.guideFor', { provider: localizedPreset.name || preset.name })}
+                    </span>
+                    <a
+                      href={preset.apiKeyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#0D7377] dark:text-[#2dd4bf] hover:underline"
+                    >
+                      <span>{t('apikey.openPortal')}</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                  <ol className="list-decimal ps-5 space-y-1.5 text-[var(--neu-ink-muted)] leading-relaxed">
+                    <li>{t(`apikey.${provider}.s1`)}</li>
+                    <li>{t(`apikey.${provider}.s2`)}</li>
+                    <li>{t(`apikey.${provider}.s3`)}</li>
+                    <li>{t(`apikey.${provider}.s4`)}</li>
+                  </ol>
+                  <p className="text-[11px] text-[#0D7377] dark:text-[#2dd4bf] leading-relaxed">
+                    <strong className="font-semibold">{t('apikey.tipLabel')}:</strong> {t(`apikey.${provider}.tip`)}
+                  </p>
+                  <p className="text-[11px] text-[var(--neu-ink-muted)] leading-relaxed border-t border-black/5 dark:border-white/5 pt-2">
+                    {t('apikey.securityNote')}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">

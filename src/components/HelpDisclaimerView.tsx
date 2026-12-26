@@ -22,10 +22,16 @@ import {
   Stethoscope,
   ClipboardList,
   Languages,
+  KeyRound,
+  ExternalLink,
+  Syringe,
+  BriefcaseMedical,
+  Dumbbell,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useI18n } from '../i18n/I18nContext';
 import { LANGUAGE_OPTIONS } from '../i18n';
+import { PROVIDER_PRESETS } from '../lib/advisorClient';
 
 interface HelpDisclaimerViewProps {
   darkMode: boolean;
@@ -54,7 +60,7 @@ export const HelpDisclaimerView: React.FC<HelpDisclaimerViewProps> = ({
   onToggleDarkMode,
   onReplayWalkthrough,
 }) => {
-  const { language, setLanguage, pack, t } = useI18n();
+  const { language, setLanguage, pack, t, providerMeta } = useI18n();
   const [copiedUrl, setCopiedUrl] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -186,34 +192,141 @@ export const HelpDisclaimerView: React.FC<HelpDisclaimerViewProps> = ({
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left 8 Cols: Complete Function Explanations */}
-        <section className="lg:col-span-8 neu-raised rounded-3xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="w-5 h-5 text-[#0D7377] dark:text-teal-400" />
-            <h2 className="text-lg font-bold">{t('help.guideHeading')}</h2>
-          </div>
+        {/* Left 8 Cols: Complete Function Explanations + Detailed API Key Guides */}
+        <div className="lg:col-span-8 space-y-6">
+          <section className="neu-raised rounded-3xl p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5">
+              <BookOpen className="w-5 h-5 text-[#0D7377] dark:text-teal-400" />
+              <h2 className="text-lg font-bold">{t('help.guideHeading')}</h2>
+            </div>
 
-          <div className="space-y-4">
-            {pack.helpGuides.map((guide, index) => {
-              const Icon = GUIDE_ICONS[index] ?? BookOpen;
-              return (
-                <div key={guide.title} className="neu-inset rounded-2xl p-4 sm:p-5 flex items-start gap-4">
-                  <div className="neu-raised-sm w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-[#0D7377] dark:text-teal-400">
-                    <Icon className="w-5 h-5" />
+            <div className="space-y-4">
+              {pack.helpGuides.map((guide, index) => {
+                const Icon = GUIDE_ICONS[index] ?? BookOpen;
+                return (
+                  <div key={guide.title} className="neu-inset rounded-2xl p-4 sm:p-5 flex items-start gap-4">
+                    <div className="neu-raised-sm w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-[#0D7377] dark:text-teal-400">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm sm:text-base font-bold text-[var(--neu-ink)]">
+                        {guide.title}
+                      </h3>
+                      <p className="text-sm text-[var(--neu-ink-muted)] leading-relaxed">
+                        {guide.description}
+                      </p>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <h3 className="text-sm sm:text-base font-bold text-[var(--neu-ink)]">
-                      {guide.title}
-                    </h3>
-                    <p className="text-sm text-[var(--neu-ink-muted)] leading-relaxed">
-                      {guide.description}
-                    </p>
-                  </div>
+                );
+              })}
+
+              {/* Vaccinations & Managed Vaccine Catalog Guide */}
+              <div className="neu-inset rounded-2xl p-4 sm:p-5 flex items-start gap-4">
+                <div className="neu-raised-sm w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-[#0D7377] dark:text-teal-400">
+                  <Syringe className="w-5 h-5" />
                 </div>
-              );
-            })}
-          </div>
-        </section>
+                <div className="space-y-1">
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--neu-ink)]">
+                    {t('vac.helpTitle')}
+                  </h3>
+                  <p className="text-sm text-[var(--neu-ink-muted)] leading-relaxed">
+                    {t('vac.helpDesc')}
+                  </p>
+                </div>
+              </div>
+
+              {/* Dental Care & Physiotherapy Guide */}
+              <div className="neu-inset rounded-2xl p-4 sm:p-5 flex items-start gap-4">
+                <div className="neu-raised-sm w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-[#0D7377] dark:text-teal-400">
+                  <BriefcaseMedical className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--neu-ink)]">
+                    {t('care.helpTitle')}
+                  </h3>
+                  <p className="text-sm text-[var(--neu-ink-muted)] leading-relaxed">
+                    {t('care.helpDesc')}
+                  </p>
+                </div>
+              </div>
+
+              {/* Daily Exercise, Managed Exercise Types & Chart Guide */}
+              <div className="neu-inset rounded-2xl p-4 sm:p-5 flex items-start gap-4">
+                <div className="neu-raised-sm w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-[#0D7377] dark:text-teal-400">
+                  <Dumbbell className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm sm:text-base font-bold text-[var(--neu-ink)]">
+                    {t('ex.helpTitle')}
+                  </h3>
+                  <p className="text-sm text-[var(--neu-ink-muted)] leading-relaxed">
+                    {t('ex.helpDesc')}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Detailed Step-by-Step Guide: How to Get an AI Provider API Key */}
+          <section className="neu-raised rounded-3xl p-5 sm:p-6 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="neu-inset w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 text-[#0D7377] dark:text-teal-400">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold">{t('apikey.helpSectionTitle')}</h2>
+                <p className="text-sm text-[var(--neu-ink-muted)] mt-0.5 leading-relaxed">
+                  {t('apikey.helpSectionSub')}
+                </p>
+              </div>
+            </div>
+
+            <div className="neu-inset rounded-2xl p-4 text-xs sm:text-sm text-[var(--neu-ink-muted)] leading-relaxed">
+              {t('apikey.securityNote')}
+            </div>
+
+            <div className="space-y-4">
+              {PROVIDER_PRESETS.map((preset) => {
+                const meta = providerMeta(preset.id);
+                return (
+                  <article key={preset.id} className="neu-inset rounded-2xl p-4 sm:p-5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm sm:text-base font-bold text-[var(--neu-ink)]">
+                          {meta.name}
+                        </h3>
+                        <p className="text-xs text-[var(--neu-ink-muted)] mt-0.5">
+                          {meta.description}
+                        </p>
+                      </div>
+                      <a
+                        href={preset.apiKeyUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="neu-btn min-h-[36px] px-3 rounded-xl text-xs font-bold text-[#0D7377] dark:text-teal-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <span>{t('apikey.openPortal')}</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    </div>
+
+                    <ol className="list-decimal ps-5 space-y-1.5 text-xs sm:text-sm text-[var(--neu-ink)] leading-relaxed">
+                      <li>{t(`apikey.${preset.id}.s1`)}</li>
+                      <li>{t(`apikey.${preset.id}.s2`)}</li>
+                      <li>{t(`apikey.${preset.id}.s3`)}</li>
+                      <li>{t(`apikey.${preset.id}.s4`)}</li>
+                    </ol>
+
+                    <p className="text-xs text-[var(--neu-ink-muted)] pt-1.5 border-t border-[var(--neu-divider)] leading-relaxed">
+                      <strong className="text-[var(--neu-ink)]">{t('apikey.tipLabel')}:</strong>{' '}
+                      {t(`apikey.${preset.id}.tip`)}
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        </div>
 
         {/* Right 4 Cols: Contact, More Apps & PWA Install */}
         <aside className="lg:col-span-4 space-y-6">

@@ -18,12 +18,16 @@ import {
 import type {
   AdvisorFollowUp,
   AdvisorReport,
+  CareDiscipline,
+  CareVisitRecord,
   CatalogItem,
   CatalogItemOverride,
   CheckInEntry,
   DiagnosisClinicianType,
   DiagnosisRecord,
   DiagnosisStatus,
+  ExerciseRecord,
+  ExerciseTypeItem,
   LoggedRelief,
   MeasurementParameter,
   MeasurementRecord,
@@ -33,6 +37,8 @@ import type {
   PersonGender,
   PersonProfile,
   ReliefOutcome,
+  VaccinationRecord,
+  VaccineCatalogItem,
 } from '../types/health';
 import {
   type EncryptedBackupEnvelope,
@@ -56,6 +62,14 @@ interface HistoryVaultViewProps {
   allDiagnosesForBackup: DiagnosisRecord[];
   medications: MedicationRecord[];
   allMedicationsForBackup: MedicationRecord[];
+  vaccinations: VaccinationRecord[];
+  allVaccinationsForBackup: VaccinationRecord[];
+  customVaccinesForBackup: VaccineCatalogItem[];
+  careVisits: CareVisitRecord[];
+  allCareVisitsForBackup: CareVisitRecord[];
+  exercises: ExerciseRecord[];
+  allExercisesForBackup: ExerciseRecord[];
+  customExerciseTypesForBackup: ExerciseTypeItem[];
   reports: AdvisorReport[];
   allReportsForBackup: AdvisorReport[];
   persons: PersonProfile[];
@@ -73,6 +87,11 @@ interface HistoryVaultViewProps {
   onImportCustomParameters: (imported: MeasurementParameter[]) => Promise<void>;
   onImportDiagnoses: (imported: DiagnosisRecord[]) => Promise<void>;
   onImportMedications: (imported: MedicationRecord[]) => Promise<void>;
+  onImportVaccinations: (imported: VaccinationRecord[]) => Promise<void>;
+  onImportCustomVaccines: (imported: VaccineCatalogItem[]) => Promise<void>;
+  onImportCareVisits: (imported: CareVisitRecord[]) => Promise<void>;
+  onImportExercises: (imported: ExerciseRecord[]) => Promise<void>;
+  onImportCustomExerciseTypes: (imported: ExerciseTypeItem[]) => Promise<void>;
   onImportReports: (imported: AdvisorReport[]) => Promise<void>;
   onImportPersons: (imported: PersonProfile[]) => Promise<void>;
   onLoadSampleData: () => Promise<void>;
@@ -265,6 +284,122 @@ function sanitizeImportedMedications(raw: unknown[], fallbackPersonId: string): 
     }));
 }
 
+function sanitizeImportedVaccinations(raw: unknown[], fallbackPersonId: string): VaccinationRecord[] {
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.vaccineId === 'string' && typeof item.dateKey === 'string')
+    .map((item, idx) => ({
+      id: typeof item.id === 'string' ? item.id : `vacrec_${String(item.dateKey)}_${idx}`,
+      personId: typeof item.personId === 'string' ? item.personId : fallbackPersonId,
+      vaccineId: String(item.vaccineId).slice(0, 80),
+      vaccineName:
+        typeof item.vaccineName === 'string' && item.vaccineName.trim()
+          ? item.vaccineName.trim().slice(0, 120)
+          : String(item.vaccineId).slice(0, 80),
+      dateKey: String(item.dateKey).slice(0, 10),
+      time: typeof item.time === 'string' && item.time.trim() ? item.time.slice(0, 5) : '09:00',
+      timestamp: typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : Date.now(),
+      doseNumber: typeof item.doseNumber === 'string' ? item.doseNumber.slice(0, 60) : '',
+      batchNumber: typeof item.batchNumber === 'string' ? item.batchNumber.slice(0, 80) : '',
+      location: typeof item.location === 'string' ? item.location.slice(0, 120) : '',
+      nextDueDate: typeof item.nextDueDate === 'string' ? item.nextDueDate.slice(0, 10) : '',
+      notes: typeof item.notes === 'string' ? item.notes.slice(0, 600) : '',
+      createdAt: typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+      updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now(),
+    }));
+}
+
+function sanitizeImportedCustomVaccines(raw: unknown[]): VaccineCatalogItem[] {
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.id === 'string' && typeof item.name === 'string' && item.name.trim().length > 0)
+    .slice(0, 200)
+    .map((item) => ({
+      id: String(item.id).slice(0, 80),
+      name: String(item.name).trim().slice(0, 80),
+      description:
+        typeof item.description === 'string' && item.description.trim()
+          ? item.description.trim().slice(0, 160)
+          : undefined,
+      isCustom: true,
+    }));
+}
+
+function sanitizeImportedCareVisits(raw: unknown[], fallbackPersonId: string): CareVisitRecord[] {
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.treatmentType === 'string' && typeof item.dateKey === 'string')
+    .map((item, idx) => {
+      const discipline: CareDiscipline = item.discipline === 'physio' ? 'physio' : 'dental';
+      return {
+        id: typeof item.id === 'string' ? item.id : `care_${String(item.dateKey)}_${idx}`,
+        personId: typeof item.personId === 'string' ? item.personId : fallbackPersonId,
+        discipline,
+        treatmentType: String(item.treatmentType).trim().slice(0, 120),
+        dateKey: String(item.dateKey).slice(0, 10),
+        time: typeof item.time === 'string' && item.time.trim() ? item.time.slice(0, 5) : '09:00',
+        timestamp: typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : Date.now(),
+        description: typeof item.description === 'string' ? item.description.slice(0, 1000) : '',
+        providerName: typeof item.providerName === 'string' ? item.providerName.slice(0, 120) : '',
+        nextVisitDate: typeof item.nextVisitDate === 'string' ? item.nextVisitDate.slice(0, 10) : '',
+        notes: typeof item.notes === 'string' ? item.notes.slice(0, 600) : '',
+        createdAt: typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+        updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now(),
+      };
+    });
+}
+
+function sanitizeImportedExercises(raw: unknown[], fallbackPersonId: string): ExerciseRecord[] {
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.exerciseTypeId === 'string' && typeof item.dateKey === 'string')
+    .map((item, idx) => {
+      const rawTotal =
+        typeof item.totalMinutes === 'number' && Number.isFinite(item.totalMinutes)
+          ? Math.max(1, Math.round(item.totalMinutes))
+          : Math.max(
+              1,
+              (Number(item.hours) || 0) * 60 + (Number(item.minutes) || 0)
+            );
+      const hours = Math.floor(rawTotal / 60);
+      const minutes = rawTotal % 60;
+      return {
+        id: typeof item.id === 'string' ? item.id : `exrec_${String(item.dateKey)}_${idx}`,
+        personId: typeof item.personId === 'string' ? item.personId : fallbackPersonId,
+        exerciseTypeId: String(item.exerciseTypeId).slice(0, 80),
+        exerciseTypeName:
+          typeof item.exerciseTypeName === 'string' && item.exerciseTypeName.trim()
+            ? item.exerciseTypeName.trim().slice(0, 120)
+            : String(item.exerciseTypeId).slice(0, 80),
+        dateKey: String(item.dateKey).slice(0, 10),
+        time: typeof item.time === 'string' && item.time.trim() ? item.time.slice(0, 5) : '09:00',
+        timestamp: typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : Date.now(),
+        hours,
+        minutes,
+        totalMinutes: rawTotal,
+        notes: typeof item.notes === 'string' ? item.notes.slice(0, 600) : '',
+        createdAt: typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+        updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now(),
+      };
+    });
+}
+
+function sanitizeImportedCustomExerciseTypes(raw: unknown[]): ExerciseTypeItem[] {
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.id === 'string' && typeof item.name === 'string' && item.name.trim().length > 0)
+    .slice(0, 200)
+    .map((item) => ({
+      id: String(item.id).slice(0, 80),
+      name: String(item.name).trim().slice(0, 80),
+      description:
+        typeof item.description === 'string' && item.description.trim()
+          ? item.description.trim().slice(0, 160)
+          : undefined,
+      isCustom: true,
+    }));
+}
+
 function sanitizeImportedReports(raw: unknown[], fallbackPersonId: string): AdvisorReport[] {
   return raw
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
@@ -345,6 +480,14 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
   allDiagnosesForBackup,
   medications,
   allMedicationsForBackup,
+  vaccinations,
+  allVaccinationsForBackup,
+  customVaccinesForBackup,
+  careVisits,
+  allCareVisitsForBackup,
+  exercises,
+  allExercisesForBackup,
+  customExerciseTypesForBackup,
   reports,
   allReportsForBackup,
   persons,
@@ -362,6 +505,11 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
   onImportCustomParameters,
   onImportDiagnoses,
   onImportMedications,
+  onImportVaccinations,
+  onImportCustomVaccines,
+  onImportCareVisits,
+  onImportExercises,
+  onImportCustomExerciseTypes,
   onImportReports,
   onImportPersons,
   onLoadSampleData,
@@ -410,7 +558,7 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
 
   useEffect(() => {
     void getVaultStorageSummary().then(setVaultStats);
-  }, [entries, measurements, diagnoses, medications, reports]);
+  }, [entries, measurements, diagnoses, medications, vaccinations, careVisits, exercises, reports]);
 
   const filteredEntries = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -509,7 +657,12 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
         allDiagnosesForBackup,
         allMedicationsForBackup,
         allReportsForBackup,
-        customParametersForBackup
+        customParametersForBackup,
+        allVaccinationsForBackup,
+        customVaccinesForBackup,
+        allCareVisitsForBackup,
+        allExercisesForBackup,
+        customExerciseTypesForBackup
       );
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -570,6 +723,11 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
         customParameters: rawCustomParams,
         diagnoses: rawDiagnoses,
         medications: rawMedications,
+        vaccinations: rawVaccinations,
+        customVaccines: rawCustomVaccines,
+        careVisits: rawCareVisits,
+        exercises: rawExercises,
+        customExerciseTypes: rawCustomExerciseTypes,
         persons: rawPersons,
         reports: rawReports,
       } = await decryptBackupEnvelope(pendingEncryptedEnvelope, backupImportPass);
@@ -581,6 +739,14 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
       const sanitizedCustomParams = sanitizeImportedCustomParameters(rawCustomParams, activePersonId);
       if (sanitizedCustomParams.length > 0) {
         await onImportCustomParameters(sanitizedCustomParams);
+      }
+      const sanitizedCustomVaccines = sanitizeImportedCustomVaccines(rawCustomVaccines);
+      if (sanitizedCustomVaccines.length > 0) {
+        await onImportCustomVaccines(sanitizedCustomVaccines);
+      }
+      const sanitizedCustomExerciseTypes = sanitizeImportedCustomExerciseTypes(rawCustomExerciseTypes);
+      if (sanitizedCustomExerciseTypes.length > 0) {
+        await onImportCustomExerciseTypes(sanitizedCustomExerciseTypes);
       }
       const sanitizedEntries = sanitizeImportedEntries(rawEntries).map((en) => ({
         ...en,
@@ -601,6 +767,18 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
       if (sanitizedMedications.length > 0) {
         await onImportMedications(sanitizedMedications);
       }
+      const sanitizedVaccinations = sanitizeImportedVaccinations(rawVaccinations, activePersonId);
+      if (sanitizedVaccinations.length > 0) {
+        await onImportVaccinations(sanitizedVaccinations);
+      }
+      const sanitizedCareVisits = sanitizeImportedCareVisits(rawCareVisits, activePersonId);
+      if (sanitizedCareVisits.length > 0) {
+        await onImportCareVisits(sanitizedCareVisits);
+      }
+      const sanitizedExercises = sanitizeImportedExercises(rawExercises, activePersonId);
+      if (sanitizedExercises.length > 0) {
+        await onImportExercises(sanitizedExercises);
+      }
       const sanitizedReports = sanitizeImportedReports(rawReports, activePersonId);
       if (sanitizedReports.length > 0) {
         await onImportReports(sanitizedReports);
@@ -613,8 +791,13 @@ export const HistoryVaultView: React.FC<HistoryVaultViewProps> = ({
           : sanitizedMeasurements.length +
             sanitizedDiagnoses.length +
             sanitizedMedications.length +
+            sanitizedVaccinations.length +
+            sanitizedCareVisits.length +
+            sanitizedExercises.length +
             sanitizedReports.length +
-            sanitizedCustomParams.length;
+            sanitizedCustomParams.length +
+            sanitizedCustomVaccines.length +
+            sanitizedCustomExerciseTypes.length;
       setStatusNotice(t('vault.fbRestored', { count: restoredCount }));
     } catch (err) {
       setErrorNotice(err instanceof Error ? err.message : t('vault.errReadFile'));

@@ -13,6 +13,9 @@ import {
   Stethoscope,
   Pill,
   HeartPulse,
+  Syringe,
+  BriefcaseMedical,
+  Dumbbell,
 } from 'lucide-react';
 import type { PersonGender, PersonProfile } from '../types/health';
 import { DEFAULT_PERSON_ID, MAX_PERSONS } from '../lib/cryptoDb';
@@ -48,9 +51,18 @@ interface ActivePersonBarProps {
   isDiagnosesActive: boolean;
   medicationsCount: number;
   isMedicationsActive: boolean;
+  vaccinationsCount: number;
+  isVaccinationsActive: boolean;
+  careVisitsCount: number;
+  isCareActive: boolean;
+  exercisesCount: number;
+  isExerciseActive: boolean;
   onSelectPerson: (personId: string) => void;
   onOpenDiagnoses: () => void;
   onOpenMedications: () => void;
+  onOpenVaccinations: () => void;
+  onOpenCare: () => void;
+  onOpenExercise: () => void;
   onOpenManager: () => void;
 }
 
@@ -61,9 +73,18 @@ export const ActivePersonBar: React.FC<ActivePersonBarProps> = ({
   isDiagnosesActive,
   medicationsCount,
   isMedicationsActive,
+  vaccinationsCount,
+  isVaccinationsActive,
+  careVisitsCount,
+  isCareActive,
+  exercisesCount,
+  isExerciseActive,
   onSelectPerson,
   onOpenDiagnoses,
   onOpenMedications,
+  onOpenVaccinations,
+  onOpenCare,
+  onOpenExercise,
   onOpenManager,
 }) => {
   const { t, genderLabel, personName } = useI18n();
@@ -152,6 +173,45 @@ export const ActivePersonBar: React.FC<ActivePersonBarProps> = ({
 
         <button
           type="button"
+          onClick={onOpenVaccinations}
+          className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            isVaccinationsActive
+              ? 'neu-btn-selected text-[#0D7377] dark:text-teal-300'
+              : 'neu-btn text-[var(--neu-ink)]'
+          }`}
+        >
+          <Syringe className="w-3.5 h-3.5 text-[#0D7377] dark:text-teal-400 shrink-0" />
+          <span>{t('person.vacsBtn', { count: vaccinationsCount })}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCare}
+          className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            isCareActive
+              ? 'neu-btn-selected text-[#0D7377] dark:text-teal-300'
+              : 'neu-btn text-[var(--neu-ink)]'
+          }`}
+        >
+          <BriefcaseMedical className="w-3.5 h-3.5 text-[#0D7377] dark:text-teal-400 shrink-0" />
+          <span>{t('person.careBtn', { count: careVisitsCount })}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenExercise}
+          className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            isExerciseActive
+              ? 'neu-btn-selected text-[#0D7377] dark:text-teal-300'
+              : 'neu-btn text-[var(--neu-ink)]'
+          }`}
+        >
+          <Dumbbell className="w-3.5 h-3.5 text-[#0D7377] dark:text-teal-400 shrink-0" />
+          <span>{t('person.exerciseBtn', { count: exercisesCount })}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={onOpenManager}
           className="neu-btn min-h-[40px] px-3.5 rounded-xl text-xs font-semibold text-[#0D7377] dark:text-teal-300 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
         >
@@ -171,11 +231,17 @@ interface PersonProfileModalProps {
     measurements: number;
     diagnoses: number;
     medications: number;
+    vaccinations: number;
+    careVisits: number;
+    exercises: number;
     reports: number;
   };
   onSelectPerson: (personId: string) => void;
   onOpenPersonDiagnoses: (personId: string) => void;
   onOpenPersonMedications: (personId: string) => void;
+  onOpenPersonVaccinations?: (personId: string) => void;
+  onOpenPersonCare?: (personId: string) => void;
+  onOpenPersonExercise?: (personId: string) => void;
   onOpenPersonVitals?: (personId: string) => void;
   onSavePerson: (person: PersonProfile) => Promise<void>;
   onDeletePerson: (personId: string) => Promise<void>;
@@ -189,6 +255,9 @@ export const PersonProfileModal: React.FC<PersonProfileModalProps> = ({
   onSelectPerson,
   onOpenPersonDiagnoses,
   onOpenPersonMedications,
+  onOpenPersonVaccinations,
+  onOpenPersonCare,
+  onOpenPersonExercise,
   onOpenPersonVitals,
   onSavePerson,
   onDeletePerson,
@@ -422,6 +491,9 @@ export const PersonProfileModal: React.FC<PersonProfileModalProps> = ({
                             medications: counts.medications,
                             reports: counts.reports,
                           })}
+                          {counts.vaccinations > 0 ? ` · ${t('person.vacsBtn', { count: counts.vaccinations })}` : ''}
+                          {counts.careVisits > 0 ? ` · ${t('person.careBtn', { count: counts.careVisits })}` : ''}
+                          {counts.exercises > 0 ? ` · ${t('person.exerciseBtn', { count: counts.exercises })}` : ''}
                         </p>
                       </button>
 
@@ -461,6 +533,45 @@ export const PersonProfileModal: React.FC<PersonProfileModalProps> = ({
                           <Pill className="w-3.5 h-3.5 text-[#0D7377] dark:text-teal-400" />
                           <span>{t('person.medsShort')}</span>
                         </button>
+                        {onOpenPersonVaccinations && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenPersonVaccinations(person.id);
+                              onClose();
+                            }}
+                            className="neu-btn min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-[var(--neu-ink)] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Syringe className="w-3.5 h-3.5 text-[#0D7377] dark:text-teal-400" />
+                            <span>{t('person.vacsShort')}</span>
+                          </button>
+                        )}
+                        {onOpenPersonCare && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenPersonCare(person.id);
+                              onClose();
+                            }}
+                            className="neu-btn min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-[var(--neu-ink)] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <BriefcaseMedical className="w-3.5 h-3.5 text-[#0D7377] dark:text-teal-400" />
+                            <span>{t('person.careShort')}</span>
+                          </button>
+                        )}
+                        {onOpenPersonExercise && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenPersonExercise(person.id);
+                              onClose();
+                            }}
+                            className="neu-btn min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-[var(--neu-ink)] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Dumbbell className="w-3.5 h-3.5 text-[#0D7377] dark:text-teal-400" />
+                            <span>{t('person.exerciseShort')}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEditForm(person)}
